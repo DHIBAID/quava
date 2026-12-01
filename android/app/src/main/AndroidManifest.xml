@@ -9,8 +9,7 @@
 
     <!-- Foreground service (keeps the TCP server + mDNS alive in the background) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!-- Android 13+: needed to show the foreground service notification -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -45,7 +44,7 @@
         <service
             android:name=".QuavaService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".NotificationForwarder"
