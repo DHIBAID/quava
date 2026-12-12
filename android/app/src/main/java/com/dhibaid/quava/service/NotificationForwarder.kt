@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.app.Notification
 import android.app.NotificationManager

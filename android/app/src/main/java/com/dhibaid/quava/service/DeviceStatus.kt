@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter

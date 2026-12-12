@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +11,8 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import com.dhibaid.quava.MainActivity
+import com.dhibaid.quava.model.MediaActions
 
 /**
  * Publishes the host computer's media as an Android media session.

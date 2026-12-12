@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -15,7 +15,6 @@ data class HostNotification(
     val appName: String,
     val title: String,
     val body: String,
-    val icon: String = "",
     val iconData: ByteArray? = null,
 )
 

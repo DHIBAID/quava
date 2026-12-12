@@ -31,7 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.dhibaid.quava.NotificationSettings
+import com.dhibaid.quava.service.NotificationSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.ssh
 
 /**
  * Small stateful VT100/ANSI screen model. It deliberately keeps terminal

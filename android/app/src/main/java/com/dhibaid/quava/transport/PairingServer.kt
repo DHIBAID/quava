@@ -1,7 +1,20 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.transport
 
 import android.content.Context
 import android.util.Log
+import com.dhibaid.quava.model.AudioOutputDevice
+import com.dhibaid.quava.model.HostMediaPlayer
+import com.dhibaid.quava.model.HostMediaState
+import com.dhibaid.quava.model.MediaActions
+import com.dhibaid.quava.model.MediaControl
+import com.dhibaid.quava.model.RemoteInput
+import com.dhibaid.quava.model.RemoteInputDispatcher
+import com.dhibaid.quava.protocol.PairingProtocol
+import com.dhibaid.quava.service.CallStateWatcher
+import com.dhibaid.quava.service.DeviceStatus
+import com.dhibaid.quava.service.DeviceStatusCollector
+import com.dhibaid.quava.service.NotificationTransport
+import com.dhibaid.quava.service.QuavaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -587,7 +600,6 @@ class PairingServer(
                     ?: previous.systemVolume,
                 systemMuted = message.payload[31] as? Boolean
                     ?: previous.systemMuted,
-                outputDevice = text(32).ifBlank { previous.outputDevice },
                 outputDevices = devices,
                 players = players,
                 playerPinned = playerPinned,
@@ -599,7 +611,6 @@ class PairingServer(
                     ?: previous.systemVolume,
                 systemMuted = message.payload[31] as? Boolean
                     ?: previous.systemMuted,
-                outputDevice = text(32).ifBlank { previous.outputDevice },
                 outputDevices = devices,
                 players = players,
                 playerPinned = playerPinned,

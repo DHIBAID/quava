@@ -1,8 +1,12 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.protocol
 
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.dhibaid.quava.model.MediaControl
+import com.dhibaid.quava.model.RemoteInput
+import com.dhibaid.quava.service.DeviceStatus
+import com.dhibaid.quava.service.NotificationTransport
 import com.upokecenter.cbor.CBORObject
 import com.upokecenter.cbor.CBORType
 import kotlinx.coroutines.CompletableDeferred
@@ -97,9 +101,6 @@ class PairingProtocol(private val appContext: Context) {
     }
 
     /** Reads PAIR_REQUEST and sends PAIR_CHALLENGE before asking the user. */
-    fun begin(socket: Socket, onChallenge: (String, Int, Session) -> Unit): Session =
-        begin(socket, readInitial(socket), onChallenge)
-
     internal fun begin(socket: Socket, request: Message, onChallenge: (String, Int, Session) -> Unit): Session {
         socket.soTimeout = PAIRING_TIMEOUT_MS
         val input = DataInputStream(socket.getInputStream())
@@ -707,7 +708,6 @@ class PairingProtocol(private val appContext: Context) {
         val type: Long,
         val transactionId: ByteArray,
         val payload: Map<Int, Any?>,
-        val version: Long = PROTOCOL_VERSION
     )
 
     private fun readMessage(input: DataInputStream): Message {
@@ -728,7 +728,7 @@ class PairingProtocol(private val appContext: Context) {
         for (key in payloadObject.keys) {
             payload[key.AsInt32Value()] = payloadObject[key].toValue()
         }
-        return Message(type, transactionId, payload, version)
+        return Message(type, transactionId, payload)
     }
 
     @Synchronized

@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,14 +10,20 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.dhibaid.quava.MainActivity
+import com.dhibaid.quava.model.HostMediaState
+import com.dhibaid.quava.model.MediaActions
+import com.dhibaid.quava.model.MediaControl
+import com.dhibaid.quava.protocol.PairingProtocol
+import com.dhibaid.quava.transport.MdnsAdvertiser
+import com.dhibaid.quava.transport.PairingServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import android.util.Log
-import com.quava.android.services.ClipboardService
 
 class QuavaService : Service() {
 
@@ -349,7 +355,6 @@ class QuavaService : Service() {
 
         val appName = get(1) as? String
         val replacesId = (get(2) as? Number)?.toInt() ?: 0
-        val appIcon = get(3) as? String ?: ""
         val iconData = get(9) as? ByteArray
         val summary = get(4) as? String
         val body = get(5) as? String ?: ""
@@ -369,7 +374,6 @@ class QuavaService : Service() {
             appName = appName,
             title = summary,
             body = body,
-            icon = appIcon,
             iconData = iconData,
         )
     }

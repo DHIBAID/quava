@@ -79,9 +79,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dhibaid.quava.PairingServer
-import com.dhibaid.quava.SshTerminal
-import com.dhibaid.quava.TerminalEmulator
+import com.dhibaid.quava.ssh.SshTerminal
+import com.dhibaid.quava.ssh.TerminalEmulator
+import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.theme.WarmDarkContainerLowest
 import com.dhibaid.quava.ui.theme.accentColor
 import kotlinx.coroutines.CoroutineScope
