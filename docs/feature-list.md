@@ -68,12 +68,20 @@
 - [x] Allow user to interact with the notifications (reply, dismiss, etc.) from the host device
 - [ ] Allow user to interact with the notifications (reply, dismiss, etc.) from the client device
 - [x] Allow user to block specific notifications from the client device
-- [x] Allow user to disable grouping of notifications from the client device
+- [ ] Allow user to disable grouping of notifications from the client device
 - [x] Allow user to modify slient notifications behaviour for pushing to the device 
 - [x] Allow user to block specific notification types from the client device
-- [x] Allow user to use the app icon instead of notification icon for notifications from the client device
+- [ ] Allow user to use the app icon instead of notification icon for notifications from the client device
 
 ### Remote Input
 - [x] Allow user to control the host device from the client device (mouse, keyboard)
 - [x] Allow user to block remote control requests from the client device
-- [ ] 
+
+### Multimedia Controls
+- [x] Allow user to control the multimedia playback on the host device from the client device
+- [ ] Allow user to control the multimedia playback on the client device from the host device
+- [x] Allow master volume control of the host device from the client device
+- [ ] Allow master volume control of the client device from the host device
+
+### SSH
+- [x] Allow user to connect to the host device via SSH from the client device

@@ -135,5 +135,10 @@ make lint       # go vet, go fmt, golangci-lint, staticcheck, deadcode
 `go install golang.org/x/tools/cmd/deadcode@latest`). The desktop app builds with
 strict warnings (`-Wshadow -Wconversion -Wcast-qual ...`) and must stay warning-free.
 
-Error-message style: `docs/error-style.md`. See `docs/` for everything else
-(usage, protocol/security details, feature status).
+Error-message style: `docs/error-style.md`. Everyday usage (CLI, desktop app,
+Android app, pairing): `docs/usage.md`. Wire protocol, pairing/crypto scheme,
+trust model: `docs/protocol.md`. App states, flow, and session management:
+`docs/session.md`. Codebase layout across the four components:
+`docs/architecture.md`. Feature status: `docs/feature-list.md`. Reporting a
+vulnerability: `SECURITY.md`.
+
