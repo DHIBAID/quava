@@ -46,6 +46,9 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Registered under the pre-refactor component name so notification
+             access granted on existing installs is not orphaned by the move
+             to .service.NotificationForwarder. See NotificationForwarder.kt. -->
         <service
             android:name=".service.NotificationForwarder"
             android:label="Quava notification forwarding"

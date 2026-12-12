@@ -218,8 +218,8 @@ fun RemoteControlScreen(server: PairingServer, onBack: () -> Unit) {
 private const val EDITOR_SENTINEL = "\u200B"
 private const val MAX_TEXT_BYTES = 4096
 private const val BUTTON_LEFT = 1
-private const val BUTTON_RIGHT = 2
-private const val BUTTON_MIDDLE = 3
+private const val BUTTON_MIDDLE = 2
+private const val BUTTON_RIGHT = 3
 
 private fun editorValue() = TextFieldValue(
     text = EDITOR_SENTINEL,

@@ -20,7 +20,7 @@ import java.io.ByteArrayOutputStream
  * Forwards Android notifications to Linux and executes commands
  * received from the Linux client.
  */
-class NotificationForwarder : NotificationListenerService() {
+open class NotificationForwarder : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
