@@ -281,8 +281,10 @@ class PairingProtocol(private val appContext: Context) {
         // both directions, with a separate key per direction (the same
         // derivation as the daemon's crypto.SessionKeys).
         val salt = sha256(transcript)
-        val hostToPeer = hkdfSha256(salt, trusted.credential, SESSION_KEY_HOST_TO_PEER.encodeToByteArray(), FrameCipher.KEY_BYTES)
-        val peerToHost = hkdfSha256(salt, trusted.credential, SESSION_KEY_PEER_TO_HOST.encodeToByteArray(), FrameCipher.KEY_BYTES)
+        val hostToPeer =
+            hkdfSha256(salt, trusted.credential, SESSION_KEY_HOST_TO_PEER.encodeToByteArray(), FrameCipher.KEY_BYTES)
+        val peerToHost =
+            hkdfSha256(salt, trusted.credential, SESSION_KEY_PEER_TO_HOST.encodeToByteArray(), FrameCipher.KEY_BYTES)
         val sealedInput = DataInputStream(SealedInputStream(socket.getInputStream(), hostToPeer, MAX_FRAME_BYTES))
         val sealedOutput = DataOutputStream(SealingOutputStream(socket.getOutputStream(), peerToHost, MAX_FRAME_BYTES))
 
@@ -448,13 +450,13 @@ class PairingProtocol(private val appContext: Context) {
         onSshClosed: (Message) -> Unit,
     ) {
         while (!session.socket.isClosed) {
-            Log.d("Quava", "Waiting for session message...")
+            Log.d("Quava", "waiting for session message...")
 
             val message = readMessage(session.input)
 
             Log.d(
                 "Quava",
-                "Received session message type=${message.type}, payload=${message.payload}"
+                "received session message type=${message.type}, payload=${message.payload}"
             )
 
             when (message.type) {
@@ -463,14 +465,14 @@ class PairingProtocol(private val appContext: Context) {
 
                     Log.d(
                         "Quava",
-                        "Linux SESSION_READY: hostname=$hostname"
+                        "linux SESSION_READY: hostname=$hostname"
                     )
 
                     onReady(hostname)
                 }
 
                 PING -> {
-                    Log.d("Quava", "Received PING")
+                    Log.d("Quava", "received PING")
                     val silent = message.payload[PING_SILENT] as? Boolean ?: false
 
                     writeMessage(
@@ -486,7 +488,7 @@ class PairingProtocol(private val appContext: Context) {
                 }
 
                 RING -> {
-                    Log.d("Quava", "Received RING")
+                    Log.d("Quava", "received RING")
                     writeMessage(
                         session.output,
                         Message(
@@ -500,7 +502,7 @@ class PairingProtocol(private val appContext: Context) {
                 }
 
                 CLIPBOARD -> {
-                    Log.d("Quava", "Received Clipboard Sync")
+                    Log.d("Quava", "received clipboard sync")
 
                     onClipboardSync(message)
 
@@ -515,9 +517,9 @@ class PairingProtocol(private val appContext: Context) {
                 }
 
                 NOTIFICATION -> {
-                    Log.d("Quava", "Received Notification Sync")
+                    Log.d("Quava", "received notification sync")
 
-                    Log.d("Quava", "Notification payload: ${message.payload}")
+                    Log.d("Quava", "notification payload: ${message.payload}")
 
                     onNotificationSync(message)
 
@@ -532,7 +534,7 @@ class PairingProtocol(private val appContext: Context) {
                 }
 
                 CLEAR_NOTIFICATION -> {
-                    Log.d("Quava", "Received Notification Clear")
+                    Log.d("Quava", "received notification clear")
 
                     onNotificationClear(message)
 
@@ -550,20 +552,20 @@ class PairingProtocol(private val appContext: Context) {
                 // reader. The Linux acknowledgement is therefore consumed
                 // here; it is not an unsolicited request.
                 CLEAR_NOTIFICATION_ACK -> {
-                    Log.d("Quava", "Received Notification Clear ACK")
+                    Log.d("Quava", "received notification clear ACK")
                 }
 
                 // Android notification forwarding is fire-and-forget so the
                 // listener never blocks the main notification pipeline.
-                NOTIFICATION_ACK -> Log.d("Quava", "Received Notification Sync ACK")
+                NOTIFICATION_ACK -> Log.d("Quava", "received notification sync ACK")
 
                 // Call-state reporting is fire-and-forget too; the else branch
                 // below would otherwise crash the session reader on this ack.
-                CALL_STATE_ACK -> Log.d("Quava", "Received Call State ACK")
+                CALL_STATE_ACK -> Log.d("Quava", "received call state ACK")
 
                 INPUT_EVENT_ACK -> {
                     val accepted = message.payload[0] as? Boolean ?: false
-                    if (!accepted) Log.w("Quava", "Host rejected remote input")
+                    if (!accepted) Log.w("Quava", "host rejected remote input")
                 }
 
 
@@ -581,10 +583,10 @@ class PairingProtocol(private val appContext: Context) {
                     return
                 }
 
-                UNPAIR_ACK -> Log.d("Quava", "Host acknowledged unpair")
+                UNPAIR_ACK -> Log.d("Quava", "host acknowledged unpair")
 
                 MULTIMEDIA_STATE -> {
-                    Log.d("Quava", "Received Multimedia State")
+                    Log.d("Quava", "received multimedia state")
                     onMediaState(message)
                 }
 
@@ -606,7 +608,7 @@ class PairingProtocol(private val appContext: Context) {
                     val key = transactionKey(message.transactionId)
                     val waiting = pendingSshOpenAcks.remove(key)
                     if (waiting == null || !waiting.complete(message)) {
-                        Log.w("Quava", "SSH_OPEN_ACK for an unknown or already-resolved transaction")
+                        Log.w("Quava", "ssh open ack for an unknown or already-resolved transaction")
                     }
                 }
 
@@ -632,8 +634,8 @@ class PairingProtocol(private val appContext: Context) {
         responderNonce: ByteArray
     ): ByteArray =
         "quava-session".encodeToByteArray() +
-            txId + initiatorId + responderId + initiatorPublic + responderPublic +
-            initiatorNonce + responderNonce
+                txId + initiatorId + responderId + initiatorPublic + responderPublic +
+                initiatorNonce + responderNonce
 
     private data class Identity(val privateKey: PrivateKey, val publicRaw: ByteArray)
 
@@ -804,7 +806,7 @@ class PairingProtocol(private val appContext: Context) {
         val digest =
             sha256(
                 "quava-pairing-code".encodeToByteArray() +
-                    initiatorPublic + responderPublic + initiatorNonce + responderNonce + transactionId
+                        initiatorPublic + responderPublic + initiatorNonce + responderNonce + transactionId
             )
         val number = ((digest[0].toLong() and 0xff) shl 24) or
                 ((digest[1].toLong() and 0xff) shl 16) or
@@ -834,7 +836,7 @@ class PairingProtocol(private val appContext: Context) {
             (PROTOCOL_VERSION ushr 8).toByte(),
             PROTOCOL_VERSION.toByte()
         ) + transactionId + initiatorDeviceId + responderDeviceId + initiatorPublic + responderPublic +
-            initiatorNonce + responderNonce + initiatorEphemeral + responderEphemeral
+                initiatorNonce + responderNonce + initiatorEphemeral + responderEphemeral
 
     private fun sign(transcript: ByteArray): ByteArray = Signature.getInstance("Ed25519", provider).run {
         initSign(identity.privateKey)

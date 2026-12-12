@@ -114,7 +114,7 @@ fun NotificationSettingsScreen(onBack: () -> Unit) {
                 NotificationSettings.SILENT_PRESERVE to "Send, show quietly on the computer",
                 NotificationSettings.SILENT_NORMAL to "Send, show like any other",
             )
-            items(policies) { (value, label) ->
+            items(policies, key = { it.first }) { (value, label) ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -136,7 +136,7 @@ fun NotificationSettingsScreen(onBack: () -> Unit) {
             }
 
             item { SectionHeader("Send these types") }
-            items(NotificationSettings.CATEGORIES) { (category, label) ->
+            items(NotificationSettings.CATEGORIES, key = { it.first }) { (category, label) ->
                 SwitchRow(
                     title = label,
                     subtitle = null,

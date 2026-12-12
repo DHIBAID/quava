@@ -218,7 +218,8 @@ private class TunnelInputStream : InputStream() {
         if (len == 0) return 0
         if (eofSeen) return -1
         while (current == null || pos >= current!!.size) {
-            when (val frame = queue.take()) {
+            val frame: Frame = queue.take()
+            when (frame) {
                 is Frame.Data -> {
                     current = frame.bytes
                     pos = 0

@@ -13,6 +13,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.os.BundleCompat
 import java.io.ByteArrayOutputStream
 
 /**
@@ -25,7 +26,7 @@ class NotificationForwarder : NotificationListenerService() {
         super.onListenerConnected()
         instance = this
 
-        Log.i(TAG, "Notification listener connected")
+        Log.i(TAG, "notification listener connected")
         activeNotifications?.forEach(::forward)
     }
 
@@ -72,7 +73,7 @@ class NotificationForwarder : NotificationListenerService() {
         rememberApp(prefs, sbn.packageName)
 
         if (sbn.packageName in prefs.getStringSet(NotificationSettings.MUTED_APPS, emptySet()).orEmpty()) {
-            Log.d(TAG, "Ignoring muted app ${sbn.packageName}")
+            Log.d(TAG, "ignoring muted app ${sbn.packageName}")
             return
         }
 
@@ -80,7 +81,7 @@ class NotificationForwarder : NotificationListenerService() {
         if (category.isNotEmpty() &&
             category in prefs.getStringSet(NotificationSettings.MUTED_CATEGORIES, emptySet()).orEmpty()
         ) {
-            Log.d(TAG, "Ignoring muted category $category from ${sbn.packageName}")
+            Log.d(TAG, "ignoring muted category $category from ${sbn.packageName}")
             return
         }
 
@@ -88,7 +89,7 @@ class NotificationForwarder : NotificationListenerService() {
             prefs.getBoolean("disable_group_notifications", false) &&
             notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
         ) {
-            Log.d(TAG, "Ignoring group summary from ${sbn.packageName}")
+            Log.d(TAG, "ignoring group summary from ${sbn.packageName}")
             return
         }
 
@@ -98,7 +99,7 @@ class NotificationForwarder : NotificationListenerService() {
             notification.category == Notification.CATEGORY_TRANSPORT ||
             notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
         ) {
-            Log.d(TAG, "Ignoring media notification from ${sbn.packageName}")
+            Log.d(TAG, "ignoring media notification from ${sbn.packageName}")
             return
         }
 
@@ -110,7 +111,7 @@ class NotificationForwarder : NotificationListenerService() {
                 NotificationSettings.SILENT_PRESERVE -> Unit
                 NotificationSettings.SILENT_NORMAL -> silent = false
                 else -> {
-                    Log.d(TAG, "Ignoring silent notification from ${sbn.packageName}")
+                    Log.d(TAG, "ignoring silent notification from ${sbn.packageName}")
                     return
                 }
             }
@@ -145,7 +146,7 @@ class NotificationForwarder : NotificationListenerService() {
             )
         }.orEmpty()
 
-        Log.d(TAG, "Forwarding $app: $title (${actions.size} actions)")
+        Log.d(TAG, "forwarding $app: $title (${actions.size} actions)")
 
         NotificationTransport.sendNotification(
             NotificationTransport.NotificationData(
@@ -185,7 +186,7 @@ class NotificationForwarder : NotificationListenerService() {
                     val appIcon = packageManager.getApplicationIcon(sbn.packageName)
                     drawableToPng(appIcon, 128)?.let { return it }
                 } catch (e: Exception) {
-                    Log.d(TAG, "Could not load application icon", e)
+                    Log.d(TAG, "could not load application icon", e)
                 }
             } else {
                 val senderIcon = messagingSenderIcon(notification)
@@ -193,7 +194,7 @@ class NotificationForwarder : NotificationListenerService() {
                     iconToPng(senderIcon)?.let { return it }
                 }
 
-                extraImage(extras, Notification.EXTRA_LARGE_ICON)?.let {
+                extraImage(extras, EXTRA_LARGE_ICON)?.let {
                     return bitmapToPng(it)
                 }
 
@@ -209,7 +210,7 @@ class NotificationForwarder : NotificationListenerService() {
 
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to extract notification artwork", e)
+            Log.w(TAG, "failed to extract notification artwork", e)
             null
         }
     }
@@ -223,20 +224,26 @@ class NotificationForwarder : NotificationListenerService() {
 
         return try {
             val extras = notification.extras ?: return null
-            val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-                ?: return null
+            val messages = BundleCompat.getParcelableArray(
+                extras,
+                Notification.EXTRA_MESSAGES,
+                Bundle::class.java,
+            ) ?: return null
 
             for (entry in messages.reversed()) {
                 val message = entry as? Bundle ?: continue
-                val person = message.getParcelable("sender_person")
-                        as? android.app.Person ?: continue
+                val person = BundleCompat.getParcelable(
+                    message,
+                    "sender_person",
+                    android.app.Person::class.java,
+                ) ?: continue
 
                 person.icon?.let { return it }
             }
 
             null
         } catch (e: Exception) {
-            Log.d(TAG, "No MessagingStyle sender icon available", e)
+            Log.d(TAG, "no MessagingStyle sender icon available", e)
             null
         }
     }
@@ -247,17 +254,14 @@ class NotificationForwarder : NotificationListenerService() {
      */
     private fun extraImage(extras: Bundle, key: String): Bitmap? {
         return try {
-            when (val value = extras.get(key)) {
-                is Bitmap -> value
-                is Icon -> {
-                    val drawable = value.loadDrawable(this) ?: return null
-                    drawableToBitmap(drawable, 256)
-                }
-
-                else -> null
-            }
+            val bitmap = BundleCompat.getParcelable(extras, key, Bitmap::class.java)
+            if (bitmap != null) return bitmap
+            val icon = BundleCompat.getParcelable(extras, key, Icon::class.java)
+                ?: return null
+            val drawable = icon.loadDrawable(this) ?: return null
+            drawableToBitmap(drawable, 256)
         } catch (e: Exception) {
-            Log.d(TAG, "Notification extra '$key' is not a usable image", e)
+            Log.d(TAG, "notification extra '$key' is not a usable image", e)
             null
         }
     }
@@ -267,7 +271,7 @@ class NotificationForwarder : NotificationListenerService() {
             val drawable = icon.loadDrawable(this) ?: return null
             drawableToPng(drawable, 128)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to load notification sender icon", e)
+            Log.w(TAG, "failed to load notification sender icon", e)
             null
         }
     }
@@ -332,7 +336,7 @@ class NotificationForwarder : NotificationListenerService() {
                 false
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Could not determine whether notification is silent", e)
+            Log.w(TAG, "could not determine whether notification is silent", e)
             false
         }
     }
@@ -370,13 +374,18 @@ class NotificationForwarder : NotificationListenerService() {
             action.actionIntent.send(this, 0, fillIn)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "Notification action failed", e)
+            Log.w(TAG, "notification action failed", e)
             false
         }
     }
 
     companion object {
         private const val TAG = "QuavaNotifications"
+
+        // Notification.EXTRA_LARGE_ICON is deprecated on API 33+, but the
+        // extra key itself is unchanged and still populated by apps, so the
+        // literal is used instead of the deprecated constant.
+        private const val EXTRA_LARGE_ICON = "android.largeIcon"
 
         @Volatile
         private var instance: NotificationForwarder? = null
@@ -396,7 +405,7 @@ class NotificationForwarder : NotificationListenerService() {
                 service.cancelNotification(key)
                 true
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to dismiss notification", e)
+                Log.w(TAG, "failed to dismiss notification", e)
                 false
             }
         }
@@ -437,14 +446,14 @@ object NotificationTransport {
         val currentSender = sender
 
         if (currentSender == null) {
-            Log.w(TAG, "Dropping notification: no active Quava session")
+            Log.w(TAG, "dropping notification: no active Quava session")
             return
         }
 
         try {
             currentSender(data)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to send notification", e)
+            Log.e(TAG, "failed to send notification", e)
         }
     }
 
@@ -452,7 +461,7 @@ object NotificationTransport {
         try {
             dismissSender?.invoke(key)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to send notification dismissal", e)
+            Log.e(TAG, "failed to send notification dismissal", e)
         }
     }
 

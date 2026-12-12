@@ -41,7 +41,7 @@ class QuavaService : Service() {
     private val ringTimeoutHandler = Handler(Looper.getMainLooper())
 
     private val ringTimeout = Runnable {
-        Log.i(TAG, "Ring timed out")
+        Log.i(TAG, "ring timed out")
         stopRing()
     }
 
@@ -104,7 +104,7 @@ class QuavaService : Service() {
 
 
         clipboardService = ClipboardService(applicationContext) { content ->
-            Log.d("QuavaClipboard", "Local clipboard changed: ${content.size} bytes")
+            Log.d("QuavaClipboard", "local clipboard changed: ${content.size} bytes")
         }
 
         clipboardService.start()
@@ -133,7 +133,7 @@ class QuavaService : Service() {
             ACTION_CLEAR_HOST_NOTIFICATION -> {
                 val id = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
                 if (id >= 0) {
-                    Log.i(TAG, "Clearing host notification $id after Android dismissal")
+                    Log.i(TAG, "clearing host notification $id after Android dismissal")
                     scope.launch(Dispatchers.IO) {
                         server.sendNotificationClear(id)
                     }
@@ -217,7 +217,7 @@ class QuavaService : Service() {
     }
 
     fun onRing(peerName: String) {
-        Log.i(TAG, "Ring request from: $peerName")
+        Log.i(TAG, "ring request from: $peerName")
 
         ringTimeoutHandler.removeCallbacks(ringTimeout)
         ringController.start()
@@ -277,7 +277,7 @@ class QuavaService : Service() {
 
     override fun onDestroy() {
         stopRing()
-        if (::hostMediaNotification.isInitialized) hostMediaNotification.dismiss()
+        if (::hostMediaNotification.isInitialized) hostMediaNotification.release()
 
         if (::mdns.isInitialized) {
             mdns.stop()
@@ -303,11 +303,11 @@ class QuavaService : Service() {
     }
 
     internal suspend fun onNotificationSync(message: PairingProtocol.Message) {
-        Log.d("QuavaNotif", "Notification sync received")
+        Log.d("QuavaNotif", "notification sync received")
 
         val notification = decodeHostNotification(message)
         if (notification == null) {
-            Log.e("QuavaNotif", "Failed to decode notification")
+            Log.e("QuavaNotif", "failed to decode notification")
             return
         }
 
@@ -324,7 +324,7 @@ class QuavaService : Service() {
 
     internal suspend fun onNotificationClear(message: PairingProtocol.Message) {
         val id = (message.payload[1] as? Number)?.toInt() ?: -1
-        Log.d("QuavaNotif", "Notification clear received id=$id")
+        Log.d("QuavaNotif", "notification clear received id=$id")
         if (id >= 0) {
             if (!hostNotificationManager.dismiss(id)) {
                 hostNotificationManager.dismissAll()
@@ -338,12 +338,12 @@ class QuavaService : Service() {
         val key = message.payload[1] as? String ?: return
         val action = (message.payload[2] as? Number)?.toInt() ?: return
         val performed = NotificationForwarder.performAction(key, action, message.payload[3] as? String ?: "")
-        Log.i("QuavaNotif", "Android notification action key=$key action=$action performed=$performed")
+        Log.i("QuavaNotif", "android notification action key=$key action=$action performed=$performed")
     }
 
     internal suspend fun onAndroidNotificationDismiss(message: PairingProtocol.Message) {
         val key = message.payload[1] as? String ?: return
-        Log.i("QuavaNotif", "Android notification dismissal key=$key performed=${NotificationForwarder.dismiss(key)}")
+        Log.i("QuavaNotif", "android notification dismissal key=$key performed=${NotificationForwarder.dismiss(key)}")
     }
 
     private fun decodeHostNotification(

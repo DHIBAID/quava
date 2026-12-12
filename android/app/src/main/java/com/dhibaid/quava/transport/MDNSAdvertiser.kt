@@ -28,19 +28,19 @@ class MdnsAdvertiser(private val context: Context) {
 
         listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {
-                Log.d(TAG, "mDNS registered as ${i.serviceName}")
+                Log.d(TAG, "mdns registered as ${i.serviceName}")
             }
 
             override fun onRegistrationFailed(i: NsdServiceInfo, code: Int) {
-                Log.e(TAG, "mDNS registration failed: $code")
+                Log.e(TAG, "mdns registration failed: $code")
             }
 
             override fun onServiceUnregistered(i: NsdServiceInfo) {
-                Log.d(TAG, "mDNS unregistered")
+                Log.d(TAG, "mdns unregistered")
             }
 
             override fun onUnregistrationFailed(i: NsdServiceInfo, code: Int) {
-                Log.e(TAG, "mDNS unregistration failed: $code")
+                Log.e(TAG, "mdns unregistration failed: $code")
             }
         }
 
@@ -49,7 +49,12 @@ class MdnsAdvertiser(private val context: Context) {
     }
 
     fun stop() {
-        listener?.let { runCatching { nsd.unregisterService(it) } }
+        listener?.let {
+            try {
+                nsd.unregisterService(it)
+            } catch (_: IllegalArgumentException) {
+            }
+        }
         listener = null
         multicastLock?.takeIf { it.isHeld }?.release()
         multicastLock = null

@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
@@ -32,8 +34,6 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -177,7 +177,7 @@ fun MediaControlScreen(
                 actions = {
                     IconButton(onClick = { showSystemAudio = true }) {
                         Icon(
-                            imageVector = Icons.Filled.VolumeUp,
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = "System audio and output devices",
                         )
                     }
@@ -552,9 +552,9 @@ private fun OutputDeviceRow(
             IconButton(onClick = { onMute(!device.muted) }) {
                 Icon(
                     imageVector = if (device.muted) {
-                        Icons.Filled.VolumeOff
+                        Icons.AutoMirrored.Filled.VolumeOff
                     } else {
-                        Icons.Filled.VolumeUp
+                        Icons.AutoMirrored.Filled.VolumeUp
                     },
                     contentDescription = if (device.muted) "Unmute" else "Mute",
                     tint = if (device.muted) {

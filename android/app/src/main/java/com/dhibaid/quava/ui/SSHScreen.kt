@@ -1,5 +1,6 @@
 package com.dhibaid.quava.ui
 
+import android.content.ClipData
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas as ComposeCanvas
@@ -67,7 +68,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -105,7 +107,7 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
     val snapshot by terminal.screen.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val toolbarScrollState = rememberScrollState()
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val uiScope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val density = LocalDensity.current
@@ -213,7 +215,11 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
     }
 
     fun pasteFromClipboard() {
-        clipboard.getText()?.text?.let { text -> if (text.isNotEmpty()) terminal.send(text) }
+        uiScope.launch {
+            val entry = clipboard.getClipEntry() ?: return@launch
+            val text = entry.clipData.getItemAt(0).coerceToText(context)?.toString()
+            if (!text.isNullOrEmpty()) terminal.send(text)
+        }
     }
 
     Scaffold(
@@ -252,7 +258,16 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
                             DropdownMenuItem(
                                 text = { Text("Copy screen") },
                                 onClick = {
-                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(plainText(snapshot)))
+                                    uiScope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(
+                                                ClipData.newPlainText(
+                                                    "terminal",
+                                                    plainText(snapshot),
+                                                )
+                                            )
+                                        )
+                                    }
                                     menuOpen = false
                                 },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },

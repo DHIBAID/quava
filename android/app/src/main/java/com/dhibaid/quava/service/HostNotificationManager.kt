@@ -1,14 +1,13 @@
 package com.dhibaid.quava.service
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.core.app.NotificationCompat
 
 data class HostNotification(
     val id: Int,
@@ -41,21 +40,11 @@ class HostNotificationManager(private val context: Context) {
         val hostIcon = notification.iconData?.let { data ->
             BitmapFactory.decodeByteArray(data, 0, data.size)
         }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, CHANNEL_ID)
-        } else {
-            Notification.Builder(context)
-        }
-            .setSmallIcon(
-                hostIcon?.let(Icon::createWithBitmap) ?: Icon.createWithResource(
-                    context,
-                    android.R.drawable.ic_dialog_info
-                )
-            )
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(notification.title)
             .setContentText(notification.body)
             .setSubText(notification.appName)
-            .setPriority(Notification.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setDeleteIntent(
                 clearPendingIntent(notification.id)
