@@ -52,11 +52,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,7 +70,9 @@ import com.dhibaid.quava.model.HostMediaState
 import com.dhibaid.quava.model.MediaActions
 import com.dhibaid.quava.model.MediaControl
 import com.dhibaid.quava.transport.PairingServer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.MarqueeAnimationMode
@@ -93,8 +97,6 @@ fun MediaControlScreen(
         return
     }
 
-    var progress by remember { mutableFloatStateOf(0f) }
-    var seeking by remember { mutableStateOf(false) }
     var volume by remember {
         mutableFloatStateOf(state.volume.toFloat().coerceIn(0f, 1f))
     }
@@ -114,48 +116,6 @@ fun MediaControlScreen(
     // the daemon's MPRIS event stream.
     LaunchedEffect(server) {
         send(MediaControl(MediaActions.STATE))
-    }
-
-    LaunchedEffect(
-        state.positionUs,
-        state.durationUs,
-        state.playbackStatus,
-        state.title,
-        state.artists,
-        state.album,
-        seeking,
-    ) {
-        if (seeking) return@LaunchedEffect
-        if (state.durationUs <= 0L) {
-            if (progress != 0f) progress = 0f
-            return@LaunchedEffect
-        }
-
-        val basePositionUs = state.positionUs
-            .coerceIn(0L, state.durationUs)
-        val startTime = SystemClock.elapsedRealtime()
-
-        if (state.playbackStatus != "Playing") {
-            val nextProgress = (
-                basePositionUs.toDouble() / state.durationUs
-                ).toFloat().coerceIn(0f, 1f)
-            if (progress != nextProgress) progress = nextProgress
-            return@LaunchedEffect
-        }
-
-        while (true) {
-            val elapsedUs =
-                (SystemClock.elapsedRealtime() - startTime) * 1_000L
-
-            val currentPositionUs = (basePositionUs + elapsedUs)
-                .coerceAtMost(state.durationUs)
-            val nextProgress = (
-                currentPositionUs.toDouble() / state.durationUs
-                ).toFloat().coerceIn(0f, 1f)
-            if (progress != nextProgress) progress = nextProgress
-
-            delay(250)
-        }
     }
 
     LaunchedEffect(state.volume) {
@@ -202,17 +162,28 @@ fun MediaControlScreen(
                     .height(240.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val artwork = remember(state.artwork) {
-                    state.artwork?.let { bytes ->
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            ?.asImageBitmap()
+                val artwork by produceState<ImageBitmap?>(
+                    initialValue = null,
+                    key1 = state.artwork,
+                ) {
+                    val bytes = state.artwork
+                    value = if (bytes == null) {
+                        null
+                    } else {
+                        withContext(Dispatchers.Default) {
+                            BitmapFactory
+                                .decodeByteArray(bytes, 0, bytes.size)
+                                ?.asImageBitmap()
+                        }
                     }
                 }
 
+                val decodedArtwork = artwork
+
                 when {
-                    artwork != null -> {
+                    decodedArtwork != null -> {
                         Image(
-                            bitmap = artwork,
+                            bitmap = decodedArtwork,
                             modifier = artworkModifier,
                             contentDescription = "Album artwork",
                             contentScale = ContentScale.Crop,
@@ -270,42 +241,17 @@ fun MediaControlScreen(
                 )
             }
 
-            Slider(
-                value = progress,
-                enabled = state.available &&
-                        state.canSeek &&
-                        state.durationUs > 0L,
-                onValueChange = {
-                    seeking = true
-                    progress = it
-                },
-                onValueChangeFinished = {
-                    val targetUs =
-                        (state.durationUs.toDouble() * progress).roundToLong()
-
+            PlaybackProgress(
+                state = state,
+                onSeek = { positionMs ->
                     send(
                         MediaControl(
                             action = MediaActions.SEEK_TO,
-                            positionMs = targetUs / 1_000,
+                            positionMs = positionMs,
                         ),
                     )
-                    seeking = false
                 },
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    formatTime((state.durationUs * progress).toLong()),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Text(
-                    formatTime(state.durationUs),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -362,7 +308,7 @@ fun MediaControlScreen(
                         },
                         contentDescription = "Play or pause",
                         modifier = Modifier.size(42.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
 
@@ -424,6 +370,89 @@ fun MediaControlScreen(
                 },
             )
         }
+    }
+}
+
+/**
+ * The seek slider and elapsed/total time labels. Position interpolation lives
+ * here so the 250ms tick only recomposes this subtree, not the whole screen.
+ */
+@Composable
+private fun PlaybackProgress(
+    state: HostMediaState,
+    onSeek: (positionMs: Long) -> Unit,
+) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    var seeking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        state.positionUs,
+        state.durationUs,
+        state.playbackStatus,
+        seeking,
+    ) {
+        if (seeking) return@LaunchedEffect
+        if (state.durationUs <= 0L) {
+            if (progress != 0f) progress = 0f
+            return@LaunchedEffect
+        }
+
+        val basePositionUs = state.positionUs
+            .coerceIn(0L, state.durationUs)
+        val startTime = SystemClock.elapsedRealtime()
+
+        if (state.playbackStatus != "Playing") {
+            val nextProgress = (
+                basePositionUs.toDouble() / state.durationUs
+                ).toFloat().coerceIn(0f, 1f)
+            if (progress != nextProgress) progress = nextProgress
+            return@LaunchedEffect
+        }
+
+        while (true) {
+            val elapsedUs =
+                (SystemClock.elapsedRealtime() - startTime) * 1_000L
+
+            val currentPositionUs = (basePositionUs + elapsedUs)
+                .coerceAtMost(state.durationUs)
+            val nextProgress = (
+                currentPositionUs.toDouble() / state.durationUs
+                ).toFloat().coerceIn(0f, 1f)
+            if (progress != nextProgress) progress = nextProgress
+
+            delay(250)
+        }
+    }
+
+    Slider(
+        value = progress,
+        enabled = state.available &&
+                state.canSeek &&
+                state.durationUs > 0L,
+        onValueChange = {
+            seeking = true
+            progress = it
+        },
+        onValueChangeFinished = {
+            val targetUs =
+                (state.durationUs.toDouble() * progress).roundToLong()
+            onSeek(targetUs / 1_000)
+            seeking = false
+        },
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            formatTime((state.durationUs * progress).toLong()),
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(
+            formatTime(state.durationUs),
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -592,11 +621,18 @@ private fun OutputDeviceRow(
 /** The host's app icon, or a generic speaker when none was provided. */
 @Composable
 private fun PlayerIcon(icon: ByteArray?, modifier: Modifier) {
-    val bitmap = remember(icon) {
-        icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = icon) {
+        value = if (icon == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(icon, 0, icon.size)?.asImageBitmap()
+            }
+        }
     }
-    if (bitmap != null) {
-        Image(bitmap = bitmap, contentDescription = null, modifier = modifier)
+    val decoded = bitmap
+    if (decoded != null) {
+        Image(bitmap = decoded, contentDescription = null, modifier = modifier)
     } else {
         Icon(Icons.Filled.Speaker, contentDescription = null, modifier = modifier)
     }

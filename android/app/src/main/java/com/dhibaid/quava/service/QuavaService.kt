@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -58,33 +59,35 @@ class QuavaService : Service() {
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL,
-                "Quava",
-                NotificationManager.IMPORTANCE_LOW
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL,
+                    "Quava",
+                    NotificationManager.IMPORTANCE_LOW
+                )
             )
-        )
 
-        nm.createNotificationChannel(
-            NotificationChannel(MEDIA_CHANNEL, "Host media controls", NotificationManager.IMPORTANCE_LOW)
-        )
-
-        nm.createNotificationChannel(
-            NotificationChannel(
-                PING_CHANNEL,
-                "Quava pings",
-                NotificationManager.IMPORTANCE_DEFAULT
+            nm.createNotificationChannel(
+                NotificationChannel(MEDIA_CHANNEL, "Host media controls", NotificationManager.IMPORTANCE_LOW)
             )
-        )
 
-        nm.createNotificationChannel(
-            NotificationChannel(
-                RING_CHANNEL,
-                "Quava rings",
-                NotificationManager.IMPORTANCE_HIGH
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    PING_CHANNEL,
+                    "Quava pings",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
             )
-        )
+
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    RING_CHANNEL,
+                    "Quava rings",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
 
         startForeground(
             FOREGROUND_NOTIFICATION_ID,

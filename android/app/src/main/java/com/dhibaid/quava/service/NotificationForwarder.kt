@@ -13,8 +13,11 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import androidx.core.os.BundleCompat
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 /**
  * Forwards Android notifications to Linux and executes commands
@@ -22,23 +25,30 @@ import java.io.ByteArrayOutputStream
  */
 open class NotificationForwarder : NotificationListenerService() {
 
+    // Forwarding decodes and PNG-compresses artwork, which is too slow for the
+    // main thread the listener callbacks run on. One worker keeps the order of
+    // posted notifications.
+    private val forwardExecutor = Executors.newSingleThreadExecutor()
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
 
         Log.i(TAG, "notification listener connected")
-        activeNotifications?.forEach(::forward)
+        val active = activeNotifications.orEmpty()
+        forwardExecutor.execute { active.forEach(::forward) }
     }
 
     override fun onDestroy() {
         if (instance === this) {
             instance = null
         }
+        forwardExecutor.shutdown()
         super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        forward(sbn)
+        forwardExecutor.execute { forward(sbn) }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -58,7 +68,7 @@ open class NotificationForwarder : NotificationListenerService() {
             pkg
         }
         seen.add("$pkg\t$label")
-        prefs.edit().putStringSet(NotificationSettings.SEEN_APPS, seen).apply()
+        prefs.edit { putStringSet(NotificationSettings.SEEN_APPS, seen) }
     }
 
     private fun forward(sbn: StatusBarNotification) {
@@ -294,11 +304,7 @@ open class NotificationForwarder : NotificationListenerService() {
         drawable: android.graphics.drawable.Drawable,
         size: Int
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(
-            size,
-            size,
-            Bitmap.Config.ARGB_8888
-        )
+        val bitmap = createBitmap(size, size, Bitmap.Config.ARGB_8888)
 
         Canvas(bitmap).also { canvas ->
             drawable.setBounds(0, 0, size, size)
@@ -411,9 +417,9 @@ open class NotificationForwarder : NotificationListenerService() {
         }
 
         fun forwardActive() {
-            instance?.activeNotifications?.forEach { sbn ->
-                instance?.forward(sbn)
-            }
+            val service = instance ?: return
+            val active = service.activeNotifications.orEmpty()
+            service.forwardExecutor.execute { active.forEach(service::forward) }
         }
     }
 }

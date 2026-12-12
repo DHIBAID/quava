@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
@@ -57,7 +58,9 @@ class RingController(context: Context) {
                 )
                 .build()
 
-            player.isLooping = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                player.isLooping = true
+            }
 
             ringtone = player
             player.play()
