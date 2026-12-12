@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.model
 
 data class MediaControl(
     val action: String,
@@ -30,7 +30,6 @@ data class HostMediaState(
     val canSeek: Boolean = true,
     val systemVolume: Double = 0.5,
     val systemMuted: Boolean = false,
-    val outputDevice: String = "",
     val outputDevices: List<AudioOutputDevice> = emptyList(),
     val players: List<HostMediaPlayer> = emptyList(),
     val playerPinned: Boolean = false,

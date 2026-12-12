@@ -1,4 +1,4 @@
-package com.quava.android.services
+package com.dhibaid.quava.service
 
 import android.content.ClipData
 import android.content.ClipboardManager

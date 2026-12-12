@@ -3,6 +3,10 @@ name: CI
 on:
   pull_request:
     branches: ["main"]
+    # ready_for_review is what fires when a draft PR is un-drafted. The draft
+    # guard below keeps normal events on draft PRs skipped, but lets this one
+    # through once the PR is actually ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: ["main"]
   workflow_dispatch:

@@ -18,8 +18,9 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
-    <!-- Granted by the user in Android's Notification Access settings. -->
-    <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
+    <!-- Notification access is granted by the user in Android's
+         Notification Access settings; the listener service declares the
+         BIND_NOTIFICATION_LISTENER_SERVICE permission itself below. -->
 
     <application
         android:allowBackup="true"
@@ -42,12 +43,15 @@
         </activity>
 
         <service
-            android:name=".QuavaService"
+            android:name=".service.QuavaService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Registered under the pre-refactor component name so notification
+             access granted on existing installs is not orphaned by the move
+             to .service.NotificationForwarder. See NotificationForwarder.kt. -->
         <service
-            android:name=".NotificationForwarder"
+            android:name=".service.NotificationForwarder"
             android:label="Quava notification forwarding"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
