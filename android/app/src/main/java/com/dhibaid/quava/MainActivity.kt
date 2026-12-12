@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import com.dhibaid.quava.service.QuavaService
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
         openMediaRequested = intent.getBooleanExtra(QuavaService.EXTRA_OPEN_MEDIA, false)
 
         val serviceIntent = Intent(this, QuavaService::class.java)
-        startForegroundService(serviceIntent)
+        ContextCompat.startForegroundService(this, serviceIntent)
         bindService(serviceIntent, conn, BIND_AUTO_CREATE)
 
         setContent {
@@ -106,7 +107,7 @@ class MainActivity : ComponentActivity() {
                             Manifest.permission.READ_PHONE_STATE
                         ) != PackageManager.PERMISSION_GRANTED
                     ) {
-                        prefs.edit().putBoolean("asked_phone_state", true).apply()
+                        prefs.edit { putBoolean("asked_phone_state", true) }
                         phoneStateLauncher.launch(Manifest.permission.READ_PHONE_STATE)
                     }
                 }
