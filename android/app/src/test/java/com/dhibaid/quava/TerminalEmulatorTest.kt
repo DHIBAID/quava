@@ -1,5 +1,6 @@
 package com.dhibaid.quava
 
+import com.dhibaid.quava.ssh.TerminalEmulator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,7 +1,20 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.transport
 
 import android.content.Context
 import android.util.Log
+import com.dhibaid.quava.model.AudioOutputDevice
+import com.dhibaid.quava.model.HostMediaPlayer
+import com.dhibaid.quava.model.HostMediaState
+import com.dhibaid.quava.model.MediaActions
+import com.dhibaid.quava.model.MediaControl
+import com.dhibaid.quava.model.RemoteInput
+import com.dhibaid.quava.model.RemoteInputDispatcher
+import com.dhibaid.quava.protocol.PairingProtocol
+import com.dhibaid.quava.service.CallStateWatcher
+import com.dhibaid.quava.service.DeviceStatus
+import com.dhibaid.quava.service.DeviceStatusCollector
+import com.dhibaid.quava.service.NotificationTransport
+import com.dhibaid.quava.service.QuavaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -237,7 +250,7 @@ class PairingServer(
 
                     Log.d(
                         "QuavaSession",
-                        "Session established with Linux host: $hostName"
+                        "session established with Linux host: $hostName"
                     )
 
                     update {
@@ -490,6 +503,7 @@ class PairingServer(
                 }
                 return
             }
+
             MULTIMEDIA_UPDATE_ICON -> {
                 val bus = message.payload[2] as? String ?: return
                 val icon = message.payload[4] as? ByteArray ?: return
@@ -501,9 +515,10 @@ class PairingServer(
                 }
                 return
             }
+
             MULTIMEDIA_UPDATE_FULL -> Unit
             else -> {
-                Log.w(TAG, "Ignoring unknown multimedia update type $updateType")
+                Log.w(TAG, "ignoring unknown multimedia update type $updateType")
                 return
             }
         }
@@ -541,6 +556,7 @@ class PairingServer(
             val fields = item as? Map<*, *> ?: return@mapNotNull null
             fun field(key: Int): Any? =
                 fields.entries.firstOrNull { (it.key as? Number)?.toInt() == key }?.value
+
             val bus = field(0) as? String ?: return@mapNotNull null
             HostMediaPlayer(
                 busName = bus,
@@ -587,7 +603,6 @@ class PairingServer(
                     ?: previous.systemVolume,
                 systemMuted = message.payload[31] as? Boolean
                     ?: previous.systemMuted,
-                outputDevice = text(32).ifBlank { previous.outputDevice },
                 outputDevices = devices,
                 players = players,
                 playerPinned = playerPinned,
@@ -599,7 +614,6 @@ class PairingServer(
                     ?: previous.systemVolume,
                 systemMuted = message.payload[31] as? Boolean
                     ?: previous.systemMuted,
-                outputDevice = text(32).ifBlank { previous.outputDevice },
                 outputDevices = devices,
                 players = players,
                 playerPinned = playerPinned,
@@ -611,9 +625,9 @@ class PairingServer(
 
         Log.d(
             "QuavaMedia",
-            "Track=${next.title}, status=${next.playbackStatus}, " +
+            "track=${next.title}, status=${next.playbackStatus}, " +
                     "positionUs=${next.positionUs}, durationUs=${next.durationUs}" +
-                    "State update: shuffle=${next.shuffle}, loop=${next.loopStatus}"
+                    "state update: shuffle=${next.shuffle}, loop=${next.loopStatus}"
         )
 
         if (mediaNotificationChanged(previous, next)) {
@@ -623,17 +637,17 @@ class PairingServer(
 
     private fun sameMediaState(left: HostMediaState, right: HostMediaState): Boolean =
         sameArtwork(left.artwork, right.artwork) &&
-            left.copy(artwork = null) == right.copy(artwork = null)
+                left.copy(artwork = null) == right.copy(artwork = null)
 
     private fun mediaNotificationChanged(left: HostMediaState, right: HostMediaState): Boolean =
         left.available != right.available ||
-            left.playerId != right.playerId ||
-            left.title != right.title ||
-            left.artists != right.artists ||
-            !sameArtwork(left.artwork, right.artwork) ||
-            left.playbackStatus != right.playbackStatus ||
-            left.positionUs != right.positionUs ||
-            left.durationUs != right.durationUs
+                left.playerId != right.playerId ||
+                left.title != right.title ||
+                left.artists != right.artists ||
+                !sameArtwork(left.artwork, right.artwork) ||
+                left.playbackStatus != right.playbackStatus ||
+                left.positionUs != right.positionUs ||
+                left.durationUs != right.durationUs
 
     private fun sameArtwork(left: ByteArray?, right: ByteArray?): Boolean = when {
         left === right -> true
@@ -646,7 +660,7 @@ class PairingServer(
 
         if (!success) {
             val error = message.payload[1] as? String ?: "Unknown multimedia error"
-            Log.e("Quava", "Media command failed: $error")
+            Log.e("Quava", "media command failed: $error")
             // Surface the failure; the next full state update clears it.
             _mediaState.update { it.copy(error = error) }
         }

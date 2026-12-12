@@ -1,7 +1,8 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.ssh
 
 import android.content.Context
 import android.util.Log
+import com.dhibaid.quava.transport.PairingServer
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
@@ -217,7 +218,8 @@ private class TunnelInputStream : InputStream() {
         if (len == 0) return 0
         if (eofSeen) return -1
         while (current == null || pos >= current!!.size) {
-            when (val frame = queue.take()) {
+            val frame: Frame = queue.take()
+            when (frame) {
                 is Frame.Data -> {
                     current = frame.bytes
                     pos = 0

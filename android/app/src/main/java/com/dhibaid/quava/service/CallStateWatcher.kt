@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.content.Context
 import android.os.Build
@@ -20,6 +20,9 @@ class CallStateWatcher(context: Context) {
     private var onChange: ((Boolean) -> Unit)? = null
     private var telephonyCallback: Any? = null
 
+    // PhoneStateListener is deprecated on API 31+, but the modern
+    // TelephonyCallback does not exist below API 31 and the app supports
+    // minSdk 24, so the legacy listener is retained for those releases.
     @Suppress("DEPRECATION")
     private var legacyListener: PhoneStateListener? = null
 
@@ -39,13 +42,21 @@ class CallStateWatcher(context: Context) {
         val telephony = telephony()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (telephonyCallback as? TelephonyCallback)?.let { callback ->
-                telephony?.let { runCatching { it.unregisterTelephonyCallback(callback) } }
+                try {
+                    telephony?.unregisterTelephonyCallback(callback)
+                } catch (_: Exception) {
+                }
             }
             telephonyCallback = null
         } else {
             legacyListener?.let { listener ->
+                // PhoneStateListener.listen is deprecated on API 31+, but this
+                // branch only runs on older releases (see registerLegacyListener).
                 @Suppress("DEPRECATION")
-                telephony?.let { runCatching { it.listen(listener, PhoneStateListener.LISTEN_NONE) } }
+                try {
+                    telephony?.listen(listener, PhoneStateListener.LISTEN_NONE)
+                } catch (_: Exception) {
+                }
             }
             legacyListener = null
         }
@@ -63,23 +74,27 @@ class CallStateWatcher(context: Context) {
 
     @RequiresApi(Build.VERSION_CODES.S)
     private fun registerCallback(telephony: TelephonyManager) {
-        runCatching {
+        try {
             CallWatcher().also {
                 telephony.registerTelephonyCallback(ContextCompat.getMainExecutor(context), it)
                 telephonyCallback = it
             }
+        } catch (_: Exception) {
         }
     }
 
-    @Suppress("DEPRECATION")
+    // PhoneStateListener is deprecated on API 31+, but this legacy path only
+    // runs on older releases where the modern TelephonyCallback is unavailable.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     private fun registerLegacyListener(telephony: TelephonyManager) {
-        runCatching {
+        try {
             object : PhoneStateListener() {
                 override fun onCallStateChanged(state: Int, phoneNumber: String?) = notify(state)
             }.also {
                 telephony.listen(it, PhoneStateListener.LISTEN_CALL_STATE)
                 legacyListener = it
             }
+        } catch (_: Exception) {
         }
     }
 
