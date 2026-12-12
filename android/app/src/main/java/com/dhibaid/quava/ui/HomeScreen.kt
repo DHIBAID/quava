@@ -68,7 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dhibaid.quava.PairingServer
+import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.theme.accentColor
 import kotlinx.coroutines.launch
 

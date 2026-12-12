@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.protocol
 
 import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.modes.ChaCha20Poly1305

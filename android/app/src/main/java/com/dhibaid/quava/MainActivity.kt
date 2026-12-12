@@ -1,7 +1,10 @@
 package com.dhibaid.quava
 
 import android.Manifest
-import android.content.*
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,12 +15,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
+import com.dhibaid.quava.service.QuavaService
 import com.dhibaid.quava.ui.HomeScreen
-import com.dhibaid.quava.ui.RemoteControlScreen
 import com.dhibaid.quava.ui.MediaControlScreen
+import com.dhibaid.quava.ui.NotificationSettingsScreen
+import com.dhibaid.quava.ui.RemoteControlScreen
 import com.dhibaid.quava.ui.SshTerminalScreen
 import com.dhibaid.quava.ui.theme.QuavaTheme
 
@@ -143,7 +152,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         settingsOpen -> {
-                            com.dhibaid.quava.ui.NotificationSettingsScreen(
+                            NotificationSettingsScreen(
                                 onBack = { settingsOpen = false }
                             )
                         }

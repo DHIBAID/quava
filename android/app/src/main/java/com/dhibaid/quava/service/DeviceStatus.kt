@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
@@ -92,8 +92,9 @@ class DeviceStatusCollector(context: Context) {
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
-        runCatching {
+        try {
             context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+        } catch (_: Exception) {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) startTelephonyWatchers()
@@ -101,8 +102,14 @@ class DeviceStatusCollector(context: Context) {
 
     fun stop() {
         onChange = null
-        runCatching { context.unregisterReceiver(receiver) }
-        runCatching { context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (_: Exception) {
+        }
+        try {
+            context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stopTelephonyWatchers()
     }
 
@@ -126,17 +133,19 @@ class DeviceStatusCollector(context: Context) {
 
         // Signal bars need no permission; the display info (which says "5G")
         // needs the phone-state permission, so it is tried on its own.
-        runCatching {
+        try {
             SignalWatcher().also {
                 telephony.registerTelephonyCallback(executor, it)
                 signalCallback = it
             }
+        } catch (_: Exception) {
         }
-        runCatching {
+        try {
             DisplayWatcher().also {
                 telephony.registerTelephonyCallback(executor, it)
                 displayCallback = it
             }
+        } catch (_: Exception) {
         }
     }
 
@@ -144,8 +153,18 @@ class DeviceStatusCollector(context: Context) {
     private fun stopTelephonyWatchers() {
         val telephony = telephony() ?: return
 
-        (signalCallback as? TelephonyCallback)?.let { runCatching { telephony.unregisterTelephonyCallback(it) } }
-        (displayCallback as? TelephonyCallback)?.let { runCatching { telephony.unregisterTelephonyCallback(it) } }
+        (signalCallback as? TelephonyCallback)?.let {
+            try {
+                telephony.unregisterTelephonyCallback(it)
+            } catch (_: Exception) {
+            }
+        }
+        (displayCallback as? TelephonyCallback)?.let {
+            try {
+                telephony.unregisterTelephonyCallback(it)
+            } catch (_: Exception) {
+            }
+        }
         signalCallback = null
         displayCallback = null
     }
@@ -220,6 +239,9 @@ class DeviceStatusCollector(context: Context) {
         }
     }
 
+    // WifiManager.connectionInfo is deprecated in favour of the NetworkCallback
+    // API, but reading the current connection's RSSI synchronously is only
+    // possible through it on the minSdk 24 devices this supports.
     @Suppress("DEPRECATION")
     private fun wifiRssi(): Int? = try {
         val manager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -239,6 +261,10 @@ class DeviceStatusCollector(context: Context) {
     private fun telephony(): TelephonyManager? =
         context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
 
+    // The EVDO/CDMA/1xRTT/IDEN constants are deprecated (superseded by NR/LTE
+    // reporting), but they are the only way to classify those legacy radios,
+    // so they are kept and the deprecation is suppressed here on purpose.
+    @Suppress("DEPRECATION")
     private fun cellGeneration(): String {
         // Reading the data network type needs the phone-state permission on
         // Android 11+; without it the computer just shows "Mobile".
@@ -264,9 +290,11 @@ class DeviceStatusCollector(context: Context) {
                 TelephonyManager.NETWORK_TYPE_UMTS, TelephonyManager.NETWORK_TYPE_EVDO_0,
                 TelephonyManager.NETWORK_TYPE_EVDO_A, TelephonyManager.NETWORK_TYPE_EVDO_B,
                 TelephonyManager.NETWORK_TYPE_TD_SCDMA -> "3G"
+
                 TelephonyManager.NETWORK_TYPE_GPRS, TelephonyManager.NETWORK_TYPE_EDGE,
                 TelephonyManager.NETWORK_TYPE_CDMA, TelephonyManager.NETWORK_TYPE_1xRTT,
                 TelephonyManager.NETWORK_TYPE_IDEN -> "2G"
+
                 else -> ""
             }
         } catch (_: SecurityException) {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-// import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,8 +43,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicTextField
-import com.dhibaid.quava.PairingServer
-import com.dhibaid.quava.RemoteInput
+import com.dhibaid.quava.model.RemoteInput
+import com.dhibaid.quava.transport.PairingServer
 import kotlin.math.abs
 
 
@@ -219,8 +218,8 @@ fun RemoteControlScreen(server: PairingServer, onBack: () -> Unit) {
 private const val EDITOR_SENTINEL = "\u200B"
 private const val MAX_TEXT_BYTES = 4096
 private const val BUTTON_LEFT = 1
-private const val BUTTON_RIGHT = 2
-private const val BUTTON_MIDDLE = 3
+private const val BUTTON_MIDDLE = 2
+private const val BUTTON_RIGHT = 3
 
 private fun editorValue() = TextFieldValue(
     text = EDITOR_SENTINEL,

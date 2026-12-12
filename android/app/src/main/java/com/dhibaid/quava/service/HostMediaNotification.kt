@@ -1,4 +1,10 @@
-package com.dhibaid.quava
+// The androidx.support.v4.media / NotificationCompat.MediaStyle APIs used here
+// are deprecated in favour of Media3, but migrating the host-media session is
+// a substantial behavioural change of its own. Until that migration happens,
+// the deprecation is acknowledged and suppressed here deliberately.
+@file:Suppress("DEPRECATION")
+
+package com.dhibaid.quava.service
 
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +17,8 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import com.dhibaid.quava.MainActivity
+import com.dhibaid.quava.model.MediaActions
 
 /**
  * Publishes the host computer's media as an Android media session.
@@ -127,12 +135,12 @@ class HostMediaNotification(private val context: Context) {
         val normalizedArtwork = artworkBytes?.takeIf { it.isNotEmpty() }
         val artworkChanged = !sameArtwork(this.artworkBytes, normalizedArtwork)
         val changed = !metadataInitialized ||
-            title != trackTitle ||
-            artist != trackArtist ||
-            album != trackAlbum ||
-            this.trackId != trackId ||
-            metadataDurationMs != durationMs ||
-            artworkChanged
+                title != trackTitle ||
+                artist != trackArtist ||
+                album != trackAlbum ||
+                this.trackId != trackId ||
+                metadataDurationMs != durationMs ||
+                artworkChanged
         if (!changed) return false
 
         title = trackTitle
@@ -180,7 +188,7 @@ class HostMediaNotification(private val context: Context) {
         val playingChanged = !playbackStateInitialized || isPlaying != playing
         val actionsChanged = canGoPrevious != canPrevious || canGoNext != canNext || canSeek != seekable
         val changed = playingChanged || actionsChanged ||
-            positionMs != nextPositionMs || durationMs != nextDurationMs
+                positionMs != nextPositionMs || durationMs != nextDurationMs
         if (!changed) return false
 
         canGoPrevious = canPrevious
@@ -218,6 +226,12 @@ class HostMediaNotification(private val context: Context) {
     }
 
     fun isVisible(): Boolean = notificationVisible
+
+    /** Cancels the notification and releases the MediaSession when the service is torn down. */
+    fun release() {
+        dismiss()
+        mediaSession.release()
+    }
 
     private fun publishPlaybackState() {
         var actions = PlaybackStateCompat.ACTION_PLAY or
