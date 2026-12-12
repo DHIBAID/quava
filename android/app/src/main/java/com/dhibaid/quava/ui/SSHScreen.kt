@@ -217,7 +217,9 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
     fun pasteFromClipboard() {
         uiScope.launch {
             val entry = clipboard.getClipEntry() ?: return@launch
-            val text = entry.clipData.getItemAt(0).coerceToText(context)?.toString()
+            val text = withContext(Dispatchers.IO) {
+                entry.clipData.getItemAt(0).coerceToText(context)?.toString()
+            }
             if (!text.isNullOrEmpty()) terminal.send(text)
         }
     }
