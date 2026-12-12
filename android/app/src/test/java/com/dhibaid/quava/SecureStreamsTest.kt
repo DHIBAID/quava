@@ -1,5 +1,8 @@
 package com.dhibaid.quava
 
+import com.dhibaid.quava.protocol.FrameCipher
+import com.dhibaid.quava.protocol.SealedInputStream
+import com.dhibaid.quava.protocol.SealingOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

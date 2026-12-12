@@ -1,6 +1,7 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.model
 
 import android.util.Log
+import com.dhibaid.quava.protocol.PairingProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel

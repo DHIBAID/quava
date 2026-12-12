@@ -1,4 +1,4 @@
-package com.dhibaid.quava
+package com.dhibaid.quava.service
 
 /** SharedPreferences keys and values for notification forwarding ("quava-notification-settings"). */
 object NotificationSettings {
