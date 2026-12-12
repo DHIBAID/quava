@@ -11,8 +11,11 @@ permissions:
   contents: read
 
 jobs:
+  # Skip draft pull requests; push and manual runs have no draft state and
+  # still run. This applies to every job below.
   daemon:
     name: Daemon lint + build
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -89,6 +92,7 @@ jobs:
 
   linux-desktop:
     name: Linux desktop build
+    if: github.event.pull_request.draft != true
     # Same pin as release.yml: ubuntu-24.04 has new-enough GTK (4.8+/4.10+ APIs
     # this code uses) without the glibc version ubuntu-latest currently floats to.
     runs-on: ubuntu-24.04
@@ -106,6 +110,7 @@ jobs:
 
   android:
     name: Android build (debug)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
