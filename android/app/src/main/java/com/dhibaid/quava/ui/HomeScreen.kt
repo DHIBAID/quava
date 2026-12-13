@@ -230,7 +230,16 @@ fun HomeScreen(
                         },
                         onOpenOemSettings = background.oem
                             ?.let { BackgroundRestrictions.oemSettingsIntent(context, it) }
-                            ?.let { intent -> { BackgroundRestrictions.launchFirst(context, listOf(intent)) } },
+                            ?.let { intent ->
+                                {
+                                    // If the vendor screen refuses after all, App info
+                                    // still holds Android's own background settings.
+                                    BackgroundRestrictions.launchFirst(
+                                        context,
+                                        listOf(intent, BackgroundRestrictions.appInfoIntent(context)),
+                                    )
+                                }
+                            },
                         onLearnMore = {
                             val url = background.oem?.guideUrl ?: "https://dontkillmyapp.com"
                             BackgroundRestrictions.launchFirst(context, listOf(Intent(Intent.ACTION_VIEW, url.toUri())))

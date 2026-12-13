@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.os.Build
 import android.os.PowerManager
@@ -74,7 +75,18 @@ object BackgroundRestrictions {
     fun oemSettingsIntent(context: Context, oem: OemBatteryManager): Intent? =
         oem.settingsScreens
             .map { Intent().setComponent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            .firstOrNull { it.resolveActivity(context.packageManager) != null }
+            .firstOrNull { canOpen(context, it) }
+
+    /**
+     * Whether this app may start the activity. Vendors often keep the class
+     * but stop exporting it in later releases (ColorOS 16 does), and
+     * resolving alone doesn't catch that.
+     */
+    private fun canOpen(context: Context, intent: Intent): Boolean {
+        val info = context.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return false
+        return info.exported && (info.permission == null ||
+            context.checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED)
+    }
 
     /**
      * Starts the first intent the system can handle. Vendor builds are
