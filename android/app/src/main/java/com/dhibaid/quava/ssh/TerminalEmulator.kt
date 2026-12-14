@@ -365,7 +365,8 @@ class TerminalEmulator(
         for (column in start until end) screen[cursorRow][column] = Cell()
     }
 
-    private companion object {
+    // Internal so tests can check colours against the palette, not literals.
+    internal companion object {
         const val DEFAULT_COLUMNS = 80
         const val DEFAULT_ROWS = 24
         const val MAX_SCROLLBACK = 2000
@@ -373,12 +374,15 @@ class TerminalEmulator(
         const val DEFAULT_FOREGROUND = 0xE8E3D8
 
         fun ansiColor(index: Int, bright: Boolean): Int {
+            // Warm, muted ANSI colours tuned to Quava's neutrals and its yellow,
+            // so ls, git and prompts stay readable on the dark terminal. The
+            // old VGA set (0x5555FF blue, 0xAA0000 red) was harsh and dim.
             val colors = if (bright) intArrayOf(
-                0x555555, 0xFF5555, 0x55FF55, 0xFFFF55,
-                0x5555FF, 0xFF55FF, 0x55FFFF, 0xFFFFFF,
+                0x6E6A5F, 0xF08A7E, 0xB5D38A, 0xF2D77E,
+                0x9DBDE6, 0xDDA8CF, 0x9AD6CD, 0xF4F0E8,
             ) else intArrayOf(
-                0x000000, 0xAA0000, 0x00AA00, 0xAA5500,
-                0x0000AA, 0xAA00AA, 0x00AAAA, 0xAAAAAA,
+                0x2E2C26, 0xE06C5F, 0x98BB6C, 0xE6C65A,
+                0x7FA6D6, 0xC792B8, 0x7FC1B8, 0xCBC5B5,
             )
             return colors[index.coerceIn(0, colors.lastIndex)]
         }

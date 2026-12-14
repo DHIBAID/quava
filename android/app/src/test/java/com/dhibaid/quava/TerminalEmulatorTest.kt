@@ -19,9 +19,9 @@ class TerminalEmulatorTest {
         assertTrue(line[5].bold)
         // "01;34" is LS_COLORS' default for directories; bold is promoted to
         // the bright palette (every mainstream terminal's convention), so
-        // this reads as a legible light blue rather than a near-invisible
-        // navy on the app's near-black terminal background.
-        assertEquals(0x5555FF, line[5].foreground)
+        // this reads as a legible light blue rather than a dim navy on the
+        // app's near-black terminal background.
+        assertEquals(TerminalEmulator.ansiColor(4, bright = true), line[5].foreground)
         assertFalse(line.any { it.character == '[' })
         assertFalse(line.any { it.character == 'm' })
     }
@@ -38,9 +38,9 @@ class TerminalEmulatorTest {
         terminal.feed("\u001b[1;94mC\u001b[0m")
 
         val line = terminal.snapshot().lines[0]
-        assertEquals(0x0000AA, line[0].foreground)
-        assertEquals(0x5555FF, line[1].foreground)
-        assertEquals(0x5555FF, line[2].foreground)
+        assertEquals(TerminalEmulator.ansiColor(4, bright = false), line[0].foreground)
+        assertEquals(TerminalEmulator.ansiColor(4, bright = true), line[1].foreground)
+        assertEquals(TerminalEmulator.ansiColor(4, bright = true), line[2].foreground)
     }
 
     @Test
