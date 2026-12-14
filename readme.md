@@ -3,12 +3,55 @@
 Connect an Android phone to a Linux computer: notifications, clipboard, media
 controls, remote input (touchpad and keyboard), ping/ring, and system volume.
 
+<p align="center">
+  <img src="docs/media/banner.png" alt="The Quava desktop app and phone app, both showing the computer's media player" width="800">
+</p>
+
 | Part | What it is | Where |
 | --- | --- | --- |
 | `quavad` | Background daemon (Go). Talks to the phone, owns all state. | `daemon/quavad` |
 | `quava` | Command-line tool for the daemon (Go). | `daemon/cli` |
 | Quava (desktop) | [Wails](https://v3.wails.io) app (Go + TypeScript). Optional, talks to the daemon. | `linux/` |
 | Quava (Android) | Phone app (Kotlin, Jetpack Compose). | `android/` |
+
+## Screenshots
+
+**Desktop:** devices, media and settings. These follow your GitHub theme.
+
+<table>
+  <tr>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/desktop-devices-light.png">
+        <img src="docs/media/desktop-devices-dark.png" alt="Desktop app: a connected phone with its battery, network and storage">
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/desktop-media-light.png">
+        <img src="docs/media/desktop-media-dark.png" alt="Desktop app: the media player over a blurred copy of the album cover">
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/desktop-settings-light.png">
+        <img src="docs/media/desktop-settings-dark.png" alt="Desktop app: connection and notification settings">
+      </picture>
+    </td>
+  </tr>
+</table>
+
+**Phone:** home, media, touchpad, terminal and settings.
+
+<table>
+  <tr>
+    <td><img src="docs/media/android-home.png" alt="Phone app: the connected computer and its tools"></td>
+    <td><img src="docs/media/android-media.png" alt="Phone app: controlling the computer's media player"></td>
+    <td><img src="docs/media/android-touchpad.png" alt="Phone app: the touchpad with left, middle and right buttons"></td>
+    <td><img src="docs/media/android-terminal.png" alt="Phone app: a terminal on the computer"></td>
+    <td><img src="docs/media/android-settings.png" alt="Phone app: notification settings"></td>
+  </tr>
+</table>
 
 ## Releases
 
