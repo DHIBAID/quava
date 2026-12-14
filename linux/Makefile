@@ -24,7 +24,7 @@ all: build
 
 build: $(TARGET)
 
-$(TARGET): frontend/dist/index.html $(GO_SOURCES) res/icon.png
+$(TARGET): frontend/dist/index.html $(GO_SOURCES) res/icon.png res/io.quava.Desktop.svg
 	mkdir -p $(dir $@)
 	go build -tags $(GO_TAGS) -trimpath -buildvcs=false -ldflags="-w -s" -o $@ .
 
@@ -56,6 +56,7 @@ clean:
 install: build
 	install -Dm755 $(TARGET) "$(HOME)/.local/bin/quava-gui"
 	install -Dm644 res/icon.png "$(HOME)/.local/share/icons/hicolor/192x192/apps/io.quava.Desktop.png"
+	install -Dm644 res/io.quava.Desktop.svg "$(HOME)/.local/share/icons/hicolor/scalable/apps/io.quava.Desktop.svg"
 	install -Dm644 res/io.quava.Desktop.desktop "$(HOME)/.local/share/applications/io.quava.Desktop.desktop"
 	-gtk-update-icon-cache -q -t "$(HOME)/.local/share/icons/hicolor"
 	-update-desktop-database -q "$(HOME)/.local/share/applications"
@@ -64,4 +65,5 @@ install: build
 uninstall:
 	rm -f "$(HOME)/.local/bin/quava-gui" \
 		"$(HOME)/.local/share/icons/hicolor/192x192/apps/io.quava.Desktop.png" \
+		"$(HOME)/.local/share/icons/hicolor/scalable/apps/io.quava.Desktop.svg" \
 		"$(HOME)/.local/share/applications/io.quava.Desktop.desktop"

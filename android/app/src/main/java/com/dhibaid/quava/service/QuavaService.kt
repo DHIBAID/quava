@@ -1,5 +1,6 @@
 package com.dhibaid.quava.service
 
+import com.dhibaid.quava.R
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -229,7 +230,7 @@ class QuavaService : Service() {
         val notification = NotificationCompat.Builder(this, PING_CHANNEL)
             .setContentTitle("Quava ping received")
             .setContentText("Ping received from $peerName")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_quava)
             .setAutoCancel(true)
             .setContentIntent(homePendingIntent())
             .build()
@@ -404,7 +405,7 @@ class QuavaService : Service() {
         NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Quava")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_quava)
             .setOngoing(true)
             .setContentIntent(homePendingIntent())
             .build()

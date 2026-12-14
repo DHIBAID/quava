@@ -15,8 +15,10 @@ const appID = "io.quava.Desktop"
 // current user. On Wayland the desktop identifies a window by matching its
 // app id to an installed .desktop file and ignores icons set on the window,
 // so without this a binary run straight from a download shows a generic icon.
-// `make install` and the packages install the same two files.
-func registerDesktopEntry(icon []byte) {
+// The SVG is what the desktop draws at every size (dock, app grid,
+// Alt-Tab); the PNG covers desktops that don't read scalable icons.
+// `make install` and the packages install the same files.
+func registerDesktopEntry(icon, iconSVG []byte) {
 	executable, err := os.Executable()
 	if err != nil {
 		return
@@ -35,6 +37,7 @@ func registerDesktopEntry(icon []byte) {
 	}
 
 	writeIfChanged(filepath.Join(dataHome, "icons", "hicolor", "192x192", "apps", appID+".png"), icon)
+	writeIfChanged(filepath.Join(dataHome, "icons", "hicolor", "scalable", "apps", appID+".svg"), iconSVG)
 	writeIfChanged(filepath.Join(dataHome, "applications", appID+".desktop"), []byte(desktopEntry(executable)))
 }
 
