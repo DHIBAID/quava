@@ -112,8 +112,24 @@ class QuavaService : Service() {
 
         clipboardService.start()
 
-        if (server.start(PORT)) {
-            mdns.start(PORT, server.localDeviceIdHex())
+        ensureNetworking()
+    }
+
+    /**
+     * Starts the TCP listener and mDNS advertisement if they are not running
+     * yet. On Android 17+ both need local network access; until the user grants
+     * it the service stays up and waits, and MainActivity calls this again once
+     * it is granted. Safe to call repeatedly.
+     */
+    fun ensureNetworking() {
+        if (!LocalNetworkAccess.isGranted(this)) {
+            Log.i(TAG, "local network access not granted yet, not listening")
+            server.waitingForLocalNetworkAccess()
+            return
+        }
+
+        if (server.start(PORT) && !mdns.start(PORT, server.localDeviceIdHex())) {
+            Log.w(TAG, "listening, but the computer will not discover this phone over mdns")
         }
     }
 
@@ -122,6 +138,9 @@ class QuavaService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+        // Access may have been granted from system settings since onCreate.
+        ensureNetworking()
+
         when (intent?.action) {
             ACTION_STOP_RING -> stopRing()
             ACTION_MEDIA_CONTROL -> {

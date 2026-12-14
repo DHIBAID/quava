@@ -1,9 +1,13 @@
 package com.dhibaid.quava.ui
 
+import android.content.Intent
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LinkOff
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
@@ -68,6 +74,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dhibaid.quava.service.BackgroundRestrictions
+import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.theme.accentColor
 import kotlinx.coroutines.launch
@@ -81,6 +89,7 @@ fun HomeScreen(
     onRemoteControlClick: () -> Unit = {},
     onMediaControlClick: () -> Unit = {},
     onTerminalClick: () -> Unit = {},
+    onGrantLocalNetworkAccess: () -> Unit = {},
 ) {
     val state by server.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -100,9 +109,16 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // The permission prompt pauses and resumes the activity, so this re-checks
+    // after the user answers it, and after a trip to system settings.
+    val localNetworkAccess = remember(resumeCount) { LocalNetworkAccess.isGranted(context) }
     val notificationAccess = remember(resumeCount) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
+    // Battery settings are also changed in system screens, so re-check them
+    // on resume too (issue #39).
+    var killAcknowledged by remember { mutableIntStateOf(0) }
+    val background = remember(resumeCount, killAcknowledged) { BackgroundRestrictions.check(context) }
 
     fun closeDrawerThen(action: () -> Unit) {
         scope.launch { drawerState.close() }
@@ -147,6 +163,10 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (!localNetworkAccess) {
+                    LocalNetworkAccessCard(onGrant = onGrantLocalNetworkAccess)
+                }
+
                 if (state.confirmationPending) {
                     PairingRequestCard(
                         peerName = state.pendingPeerName,
@@ -205,6 +225,42 @@ fun HomeScreen(
 
                 if (!notificationAccess) {
                     NotificationAccessCard(onEnable = onEnableNotificationAccess)
+                }
+
+                if (state.paired && background.needsAttention) {
+                    BackgroundReliabilityCard(
+                        status = background,
+                        onAllow = {
+                            val intents = if (background.backgroundRestricted) {
+                                listOf(BackgroundRestrictions.appInfoIntent(context))
+                            } else {
+                                BackgroundRestrictions.exemptionIntents(context)
+                            }
+                            BackgroundRestrictions.launchFirst(context, intents)
+                        },
+                        onOpenOemSettings = background.oem
+                            ?.let { BackgroundRestrictions.oemSettingsIntent(context, it) }
+                            ?.let { intent ->
+                                {
+                                    // If the vendor screen refuses after all, App info
+                                    // still holds Android's own background settings.
+                                    BackgroundRestrictions.launchFirst(
+                                        context,
+                                        listOf(intent, BackgroundRestrictions.appInfoIntent(context)),
+                                    )
+                                }
+                            },
+                        onLearnMore = {
+                            val url = background.oem?.guideUrl ?: "https://dontkillmyapp.com"
+                            BackgroundRestrictions.launchFirst(context, listOf(Intent(Intent.ACTION_VIEW, url.toUri())))
+                        },
+                        onDismissKill = background.recentKill?.let { kill ->
+                            {
+                                BackgroundRestrictions.acknowledgeKill(context, kill)
+                                killAcknowledged++
+                            }
+                        },
+                    )
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -407,6 +463,56 @@ private fun FeatureTile(
     }
 }
 
+/**
+ * Android 17+ blocks the LAN until the user grants local network access, and
+ * without it the computer can neither find nor reach the phone.
+ */
+@Composable
+private fun LocalNetworkAccessCard(onGrant: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.errorContainer),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Wifi,
+                    contentDescription = null,
+                    tint = colors.onErrorContainer,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow local network access",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onErrorContainer,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Quava talks to your computer over your Wi-Fi network. " +
+                                "Until you allow this, your computer can't find or connect to this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onErrorContainer,
+                    )
+                }
+            }
+            Button(onClick = onGrant, modifier = Modifier.align(Alignment.End)) { Text("Allow") }
+        }
+    }
+}
+
 @Composable
 private fun NotificationAccessCard(onEnable: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -445,6 +551,99 @@ private fun NotificationAccessCard(onEnable: () -> Unit) {
             }
 
             OutlinedButton(onClick = onEnable) { Text("Enable") }
+        }
+    }
+}
+
+/**
+ * Explains why the computer may lose the phone in the background and offers
+ * the one fix that applies: Android's battery-optimization exemption, the
+ * "Unrestricted" battery setting, or the phone maker's own battery manager.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun BackgroundReliabilityCard(
+    status: BackgroundRestrictions.Status,
+    onAllow: () -> Unit,
+    onOpenOemSettings: (() -> Unit)?,
+    onLearnMore: () -> Unit,
+    onDismissKill: (() -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val oemName = status.oem?.displayName
+
+    val title = when {
+        status.recentKill != null -> "Quava was stopped in the background"
+        status.backgroundRestricted -> "Background use is restricted"
+        else -> "Battery optimization may disconnect Quava"
+    }
+    val body = buildString {
+        status.recentKill?.let { append(it.description).append(' ') }
+        append("Your computer can only reach this phone while Quava keeps running in the background. ")
+        when {
+            status.backgroundRestricted ->
+                append("Set Quava's battery usage to \"Unrestricted\" in its app settings.")
+            !status.ignoringBatteryOptimizations ->
+                append("Allow Quava to ignore battery optimization so Android doesn't pause it.")
+            oemName != null ->
+                append("$oemName phones have an extra battery saver; allow Quava to run in the background there too.")
+            else ->
+                append("Check that no battery saver app is closing it.")
+        }
+    }
+    val fixInAndroid = status.backgroundRestricted || !status.ignoringBatteryOptimizations
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.BatteryAlert,
+                    contentDescription = null,
+                    tint = colors.tertiary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                onDismissKill?.let { TextButton(onClick = it) { Text("Dismiss") } }
+                TextButton(onClick = onLearnMore) { Text("Learn more") }
+                if (onOpenOemSettings != null) {
+                    OutlinedButton(onClick = onOpenOemSettings) { Text("$oemName settings") }
+                }
+                if (fixInAndroid) {
+                    Button(onClick = onAllow) {
+                        Text(if (status.backgroundRestricted) "App settings" else "Allow")
+                    }
+                }
+            }
         }
     }
 }
