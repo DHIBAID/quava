@@ -12,12 +12,15 @@ import {
     type Reply,
 } from "../store";
 import {
-    chip,
+    blockRow,
+    dropdown,
     confirmDialog,
     emptyState,
     errorText,
+    group,
     h,
-    pageHeader,
+    list,
+    row,
     sentence,
     textButton,
     toast,
@@ -64,16 +67,6 @@ const CATEGORIES: Array<{ value: string; label: string }> = [
     { value: "sys", label: "System" },
 ];
 
-const SECTIONS: Array<{ id: string; title: string; icon: IconKind }> = [
-    { id: "connection", title: "Connection", icon: "link" },
-    { id: "notifications", title: "Notifications", icon: "bell" },
-    { id: "clipboard", title: "Clipboard", icon: "clipboard" },
-    { id: "input", title: "Remote input", icon: "keyboard" },
-    { id: "ssh", title: "SSH", icon: "terminal" },
-    { id: "find", title: "Find my phone", icon: "ping" },
-    { id: "device", title: "Device", icon: "phone" },
-];
-
 /* ---- Building blocks ----------------------------------------------------- */
 
 function flag(
@@ -86,64 +79,13 @@ function flag(
         : fallback;
 }
 
-function settingRow(
+/** One group of settings: a heading over a boxed list of rows. */
+function section(
     title: string,
-    description: string,
-    control: Node | null,
-): HTMLElement {
-    return h(
-        "div.q-setting",
-        {},
-        h(
-            "div.q-grow",
-            {},
-            h("div.q-setting-title", {}, title),
-            h("div.q-dim", {}, description),
-        ),
-        control ? h("div.q-setting-control", {}, control) : null,
-    );
-}
-
-function sectionCard(
-    id: string,
-    subtitle: string,
+    description: string | null,
     ...rows: Array<Node | null>
 ): HTMLElement {
-    const meta = SECTIONS.find((s) => s.id === id)!;
-    return h(
-        "article.q-card.q-settings-card",
-        { id: `settings-${id}` },
-        h(
-            "header.q-settings-head",
-            {},
-            h("span.q-settings-icon", {}, icon(meta.icon, 18)),
-            h(
-                "div.q-grow",
-                {},
-                h("div.q-title", {}, meta.title),
-                h("div.q-dim", {}, subtitle),
-            ),
-        ),
-        ...rows,
-    );
-}
-
-function select(
-    label: string,
-    options: Array<{ value: string; label: string }>,
-    value: string,
-    onChange: (value: string) => void,
-): HTMLSelectElement {
-    const element = h(
-        "select.q-select",
-        { "aria-label": label },
-        ...options.map((o) => h("option", { value: o.value }, o.label)),
-    );
-    element.value = options.some((o) => o.value === value)
-        ? value
-        : options[0].value;
-    element.addEventListener("change", () => onChange(element.value));
-    return element;
+    return group(title, description, null, list(...rows));
 }
 
 /** A switch that flips back if the daemon refuses the change. */
@@ -201,7 +143,7 @@ function filtersBlock(): { element: HTMLElement; load: () => void } {
     let filters: Filters = readFilters(undefined);
     let saving: Promise<void> = Promise.resolve();
 
-    const silent = select(
+    const silent = dropdown(
         "Silent notifications",
         SILENT_OPTIONS,
         "preserve",
@@ -281,49 +223,23 @@ function filtersBlock(): { element: HTMLElement; load: () => void } {
     }
 
     render();
-    const element = h(
-        "div.q-filters",
-        {},
-        h("div.q-divider", {}),
-        h(
-            "div.q-subsection",
-            {},
-            h("h3.q-section-title", {}, "FILTERS"),
-            h("span.q-dim", {}, "Apply to every phone"),
-        ),
-        settingRow(
-            "Silent notifications",
-            "Ones your phone marks as silent",
-            silent,
-        ),
-        h(
-            "div.q-setting-block",
-            {},
-            settingRow(
-                "Hide categories",
-                "Selected kinds of notification won't show here",
-                null,
-            ),
+    const element = section(
+        "Notification filters",
+        "Apply to every phone",
+        row("Silent notifications", null, silent.element),
+        blockRow(
+            "Hide categories",
+            null,
             categories,
         ),
-        h(
-            "div.q-setting-block",
-            {},
-            settingRow(
-                "Muted apps",
-                "Never show notifications from these apps",
-                null,
-            ),
+        blockRow(
+            "Hide apps",
+            null,
             muted.element,
         ),
-        h(
-            "div.q-setting-block",
-            {},
-            settingRow(
-                "Only these apps",
-                "When set, every other app is hidden",
-                null,
-            ),
+        blockRow(
+            "Show only these apps",
+            "When set, every other app is hidden",
             only.element,
             status,
         ),
@@ -433,20 +349,15 @@ function phoneSections(
         success: string,
     ) =>
         needsConnection(
-            h(
-                "button.q-button",
-                { onclick: () => void send(command, success) },
-                icon(kind, 16),
-                h("span", {}, label),
-            ),
+            textButton(label, () => void send(command, success), "", kind),
         );
 
-    const connection = sectionCard(
-        "connection",
-        connected ? `${name} is connected` : `${name} is offline`,
-        settingRow(
+    const connection = section(
+        "Connection",
+        null,
+        row(
             "Connect automatically",
-            "Reconnect whenever this phone is on the same network",
+            "Whenever the phone is on the same network",
             settingToggle(
                 "Connect automatically",
                 flag(settings, "auto_connect", true),
@@ -456,11 +367,8 @@ function phoneSections(
             ),
         ),
     );
-    connection
-        .querySelector(".q-settings-head")!
-        .append(chip(connected ? "Connected" : "Offline", connected));
 
-    const sync = select(
+    const sync = dropdown(
         "Notification sync direction",
         SYNC_OPTIONS,
         typeof settings?.notification_sync === "string"
@@ -471,18 +379,17 @@ function phoneSections(
             if (option) void send(option.command, "Notification sync updated");
         },
     );
-    const notifications = sectionCard(
-        "notifications",
-        "Mirror notifications between this phone and computer",
-        settingRow("Sync direction", "Which way notifications travel", sync),
-        filters,
+    const notifications = section(
+        "Notifications",
+        null,
+        row("Mirror notifications", null, sync.element),
     );
 
-    const clipboard = sectionCard(
-        "clipboard",
-        "Share copied text and links",
-        settingRow(
-            "Sync automatically",
+    const clipboard = section(
+        "Clipboard",
+        null,
+        row(
+            "Share clipboard automatically",
             "Copy on one device, paste on the other",
             settingToggle(
                 "Sync clipboard automatically",
@@ -492,9 +399,9 @@ function phoneSections(
                 send,
             ),
         ),
-        settingRow(
-            "Send clipboard now",
-            "Push what's copied on this computer to the phone",
+        row(
+            "Send this computer's clipboard",
+            null,
             actionButton(
                 "Send",
                 "clipboard",
@@ -504,12 +411,12 @@ function phoneSections(
         ),
     );
 
-    const input = sectionCard(
-        "input",
+    const input = section(
+        "Remote input",
         "Use the phone as a touchpad and keyboard",
-        settingRow(
+        row(
             "Allow remote input",
-            "Let this phone move the pointer and type",
+            null,
             settingToggle(
                 "Allow remote input",
                 flag(settings, "input_enabled", false),
@@ -518,9 +425,9 @@ function phoneSections(
                 send,
             ),
         ),
-        settingRow(
-            "Allow on every connection",
-            "Turn remote input on whenever this phone connects",
+        row(
+            "Turn on whenever the phone connects",
+            null,
             settingToggle(
                 "Allow remote input on every connection",
                 flag(settings, "input_auto", false),
@@ -534,12 +441,12 @@ function phoneSections(
         ),
     );
 
-    const ssh = sectionCard(
-        "ssh",
-        "Open a terminal on this computer from the phone",
-        settingRow(
-            "Allow SSH",
-            "Runs through Quava's encrypted link; no SSH server or open port needed",
+    const ssh = section(
+        "SSH",
+        null,
+        row(
+            "Allow a terminal from the phone",
+            "Runs over Quava's encrypted link. No SSH server or open port needed.",
             settingToggle(
                 "Allow SSH",
                 flag(settings, "ssh_allowed", false),
@@ -553,17 +460,17 @@ function phoneSections(
         ),
     );
 
-    const find = sectionCard(
-        "find",
-        "Locate the phone when it's nearby",
-        settingRow(
+    const find = section(
+        "Find my phone",
+        null,
+        row(
             "Ping",
-            "Show a notification on the phone",
+            "Shows a notification on the phone",
             actionButton("Ping", "ping", "ping", "Ping sent"),
         ),
-        settingRow(
+        row(
             "Ring",
-            "Play a loud sound, even on silent",
+            "Plays a loud sound, even on silent",
             actionButton(
                 "Ring",
                 "bell",
@@ -591,34 +498,43 @@ function phoneSections(
         !Number.isNaN(Date.parse(device.paired_at))
             ? `Paired ${new Date(device.paired_at).toLocaleDateString(undefined, { dateStyle: "medium" })}`
             : "Paired";
-    const deviceCard = sectionCard(
-        "device",
+    const deviceCard = section(
+        "Device",
         `${name} · ${paired}`,
-        settingRow("Unpair", "Forget this phone on both devices", unpair),
+        row("Unpair", "Both devices forget each other", unpair),
     );
 
-    return [connection, notifications, clipboard, input, ssh, find, deviceCard];
+    return [
+        connection,
+        notifications,
+        filters,
+        clipboard,
+        input,
+        ssh,
+        find,
+        deviceCard,
+    ];
 }
 
 /* ---- Page ---------------------------------------------------------------- */
 
 export function settingsPage(): Page {
     const filters = filtersBlock();
-    const phonePicker = h("select.q-select", {
-        "aria-label": "Phone",
-        hidden: true,
+    let pickerKey = "";
+    const phonePicker = dropdown("Phone", [], "", (value) => {
+        selected = value;
+        snapshot = "";
+        render(lastReply);
     });
+    // Only shown when there is more than one phone to choose from.
+    const pickerRow = list(row("Phone", null, phonePicker.element));
+    pickerRow.hidden = true;
 
-    const sections = h("div.q-stack", {});
+    const sections = h("div.q-groups", {});
     let selected: string | null = null;
     let snapshot = "";
     let lastReply: Reply | null = null;
 
-    phonePicker.addEventListener("change", () => {
-        selected = phonePicker.value;
-        snapshot = "";
-        render(lastReply);
-    });
 
     function render(reply: Reply | null): void {
         lastReply = reply;
@@ -630,7 +546,7 @@ export function settingsPage(): Page {
 
         if (devices.length === 0) {
             selected = null;
-            phonePicker.hidden = true;
+            pickerRow.hidden = true;
             const key = reply === null ? "none:daemon" : "none:paired";
             if (snapshot !== key) {
                 snapshot = key;
@@ -652,23 +568,20 @@ export function settingsPage(): Page {
         }
 
         // A picker only when there is more than one phone to choose from.
-        const pickerKey = JSON.stringify(
+        const key = JSON.stringify(
             devices.map((d) => [d.peer_device_id, d.peer_device_name]),
         );
-        if (phonePicker.dataset.key !== pickerKey) {
-            phonePicker.dataset.key = pickerKey;
-            phonePicker.replaceChildren(
-                ...devices.map((d) =>
-                    h(
-                        "option",
-                        { value: d.peer_device_id },
-                        d.peer_device_name || "Unnamed device",
-                    ),
-                ),
+        if (pickerKey !== key) {
+            pickerKey = key;
+            phonePicker.setOptions(
+                devices.map((d) => ({
+                    value: d.peer_device_id,
+                    label: d.peer_device_name || "Unnamed device",
+                })),
             );
         }
         phonePicker.value = selected!;
-        phonePicker.hidden = devices.length < 2;
+        pickerRow.hidden = devices.length < 2;
 
         const device = devices.find((d) => d.peer_device_id === selected)!;
         const settings: Reply | undefined = reply?.device_settings?.[selected!];
@@ -695,11 +608,7 @@ export function settingsPage(): Page {
         root: h(
             "section.q-page",
             {},
-            pageHeader(
-                "Settings",
-                "Choose what each phone can do on this computer.",
-                phonePicker,
-            ),
+            pickerRow,
             sections,
         ),
         shown: () => filters.load(),
