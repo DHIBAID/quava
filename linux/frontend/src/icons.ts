@@ -18,6 +18,7 @@ export type IconKind =
     | "search"
     | "check"
     | "chevron"
+    | "back"
     | "clipboard"
     | "ping"
     | "battery"
@@ -57,6 +58,7 @@ const SHAPES: Record<
     search: `<circle cx="11" cy="11" r="6.5" ${STROKE}/><path d="M16 16l4.5 4.5" ${STROKE}/>`,
     check: `<path d="M5 12.5l4.5 4.5L19 7.5" ${STROKE}/>`,
     chevron: `<path d="M6.5 9.5l5.5 5.5 5.5-5.5" ${STROKE}/>`,
+    back: `<path d="M19 12H5.5M11 6l-6 6 6 6" ${STROKE}/>`,
     clipboard: `<rect x="5.5" y="4.5" width="13" height="16.5" rx="2" ${STROKE}/><rect x="9" y="2.5" width="6" height="4" rx="1.2" ${STROKE}/>`,
     ping: `<circle cx="12" cy="12" r="1.8" ${FILL}/><path d="M8.6 15.4a4.8 4.8 0 0 1 0-6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8" ${STROKE}/>`,
     bolt: `<path d="M13.2 2.5 5.8 13.2a.5.5 0 0 0 .4.8H11l-1 7.5 7.4-10.7a.5.5 0 0 0-.4-.8H12z" ${FILL}/>`,

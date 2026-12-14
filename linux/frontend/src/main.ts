@@ -8,7 +8,6 @@ import { mediaPage, paintRange } from "./pages/media";
 import type { Page } from "./pages/page";
 import { settingsPage } from "./pages/settings";
 import {
-    connectedIds,
     refreshDevicesInteractive,
     startDevicePolling,
     subscribeDevices,
@@ -62,9 +61,9 @@ for (const item of NAV) {
     content.append(page.root);
 
     const button = h(
-        "button.q-nav",
+        "button.q-tab",
         { role: "tab", onclick: () => show(item.id) },
-        icon(item.icon, 20),
+        icon(item.icon, 18),
         h("span", {}, item.title),
     );
     navButtons.set(item.id, button);
@@ -83,7 +82,9 @@ function show(id: string): void {
     const page = pages.get(id)!;
     page.root.hidden = false;
     navButtons.get(id)!.setAttribute("aria-selected", "true");
-    document.getElementById("scroller")!.scrollTop = 0;
+    const scroller = document.getElementById("scroller")!;
+    scroller.dataset.page = id;
+    scroller.scrollTop = 0;
     page.shown?.();
 }
 
@@ -100,21 +101,11 @@ const close = document.getElementById("close")!;
 close.append(icon("close", 18));
 close.addEventListener("click", () => void Window.Close());
 
-/* ---- Daemon status pill ------------------------------------------------------ */
+/* ---- Daemon banner ------------------------------------------------------------ */
 
-const dot = document.getElementById("daemon-dot")!;
-const label = document.getElementById("daemon-label")!;
-
+const banner = document.getElementById("banner")!;
 subscribeDevices((reply) => {
-    const connected = connectedIds(reply).size;
-    dot.classList.toggle("bad", reply === null);
-    dot.classList.toggle("ok", reply !== null && connected > 0);
-    label.textContent =
-        reply === null
-            ? "Daemon offline"
-            : connected === 0
-              ? "Nothing connected"
-              : `${connected} connected`;
+    banner.hidden = reply !== null;
 });
 
 /* ---- Sliders paint their filled part ------------------------------------------ */

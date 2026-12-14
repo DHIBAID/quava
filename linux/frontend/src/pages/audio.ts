@@ -7,8 +7,9 @@ import {
     emptyState,
     errorText,
     h,
+    group,
     iconButton,
-    pageHeader,
+    list,
     renderIfChanged,
     toast,
 } from "../ui";
@@ -20,7 +21,7 @@ const HOLD_AFTER_DRAG_MS = 2500;
 
 /** onBack returns to the player. */
 export function audioPage(onBack: () => void): Page {
-    const list = h("div.q-stack.q-stack-tight", {});
+    const outputs = list();
     let pollTimer: number | undefined;
     let holdUntil = 0;
     let volumeTimer: number | undefined;
@@ -82,7 +83,7 @@ export function audioPage(onBack: () => void): Page {
         );
 
         const row = h(
-            "div.q-row.q-audio",
+            "div.q-list-row.q-audio",
             {
                 class: isDefault ? "default" : "",
                 role: "radio",
@@ -96,7 +97,7 @@ export function audioPage(onBack: () => void): Page {
                 h(
                     "div.q-grow",
                     {},
-                    h("div.q-title.q-ellipsis", {}, description),
+                    h("div.q-row-title.q-ellipsis", {}, description),
                     h(
                         "div.q-dim",
                         {},
@@ -134,7 +135,7 @@ export function audioPage(onBack: () => void): Page {
                     throw new Error(
                         "Check that PipeWire or PulseAudio is running.",
                     );
-                renderIfChanged(list, JSON.stringify(devices), () => {
+                renderIfChanged(outputs, JSON.stringify(devices), () => {
                     // Default output first, then the rest in the order the host reports.
                     const sorted = [
                         ...devices.filter((d) => d.is_default === true),
@@ -153,7 +154,7 @@ export function audioPage(onBack: () => void): Page {
             })
             .catch((error) => {
                 if (!force && performance.now() < holdUntil) return;
-                renderIfChanged(list, `none:${errorText(error)}`, () => [
+                renderIfChanged(outputs, `none:${errorText(error)}`, () => [
                     emptyState(
                         "speaker",
                         "No audio outputs found",
@@ -164,16 +165,16 @@ export function audioPage(onBack: () => void): Page {
     }
 
     const back = h(
-        "button.q-button",
+        "button.q-button.flat",
         { onclick: onBack },
-        icon("music", 18),
+        icon("back", 18),
         h("span", {}, "Back to player"),
     );
     const root = h(
         "section.q-page",
         {},
-        pageHeader("Audio", "Choose where this computer plays sound.", back),
-        list,
+        h("div.q-media-bar", {}, back),
+        group("Output devices", null, null, outputs),
     );
 
     return {

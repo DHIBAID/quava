@@ -9,7 +9,6 @@ import {
     formatTime,
     h,
     iconButton,
-    pageHeader,
     toast,
 } from "../ui";
 import { audioPage } from "./audio";
@@ -48,7 +47,7 @@ export function mediaPage(): Page {
     const playerLabel = h("span", {}, "No player");
     const playerMenu = h("div.q-menu", { role: "menu", hidden: true });
     const playerButton = h(
-        "button.q-button.q-picker",
+        "button.q-button.flat.q-picker",
         { "aria-haspopup": "menu", onclick: () => toggleMenu() },
         playerIcon,
         playerLabel,
@@ -118,12 +117,12 @@ export function mediaPage(): Page {
         "aria-label": "Volume",
     });
 
+    const backdrop = h("div.q-media-backdrop", { "aria-hidden": "true" });
     const player = h(
         "div.q-player",
         {},
         art,
-        title,
-        subtitle,
+        h("div.q-track", {}, title, subtitle),
         h("div.q-seek", {}, seekBar, h("div.q-times", {}, timeNow, timeTotal)),
         h(
             "div.q-controls",
@@ -141,7 +140,7 @@ export function mediaPage(): Page {
         "Nothing is playing",
         "Start a song or video on this computer and it will show up here.",
     );
-    const body = h("div", {}, empty);
+    const body = h("div.q-media-body", {}, empty);
 
     /* ---- Commands ---- */
 
@@ -204,6 +203,8 @@ export function mediaPage(): Page {
 
     function showArt(src: string | null): void {
         artImage.hidden = src === null;
+        // The backdrop keeps the old cover until the new one arrives, so it doesn't flash.
+        if (src !== null) backdrop.style.backgroundImage = `url("${src}")`;
         artPlaceholder.style.display = src === null ? "" : "none";
         if (src !== null) artImage.src = src;
     }
@@ -212,12 +213,15 @@ export function mediaPage(): Page {
         if (url === artUrl) return;
         artUrl = url;
         showArt(null);
-        if (!url) return;
+        if (!url) {
+            backdrop.style.backgroundImage = "";
+            return;
+        }
 
         DaemonService.Artwork(url)
             .then((dataUrl) => {
                 // Ignore a slow load if the track has changed meanwhile.
-                if (url === artUrl) showArt(dataUrl);
+                if (url === artUrl) showArt(dataUrl || null);
             })
             .catch(() => undefined);
     }
@@ -305,6 +309,7 @@ export function mediaPage(): Page {
         busName = null;
         playerLabel.textContent = "No player";
         setPlayerIcon(null);
+        loadArt(null);
         if (body.firstChild !== empty) body.replaceChildren(empty);
     }
 
@@ -419,19 +424,16 @@ export function mediaPage(): Page {
 
     const audio = audioPage(() => showAudio(false));
     const audioButton = h(
-        "button.q-button",
-        { title: "Audio outputs", onclick: () => showAudio(true) },
+        "button.q-button.flat",
+        { onclick: () => showAudio(true) },
         icon("speaker", 18),
-        h("span", {}, "Audio"),
+        h("span", {}, "Outputs"),
     );
     const playerView = h(
-        "section.q-page",
+        "section.q-page.q-media",
         {},
-        pageHeader(
-            "Media",
-            "Control what's playing on this computer.",
-            h("div.q-header-actions", {}, audioButton, picker),
-        ),
+        backdrop,
+        h("div.q-media-bar", {}, picker, audioButton),
         body,
     );
     audio.root.hidden = true;
