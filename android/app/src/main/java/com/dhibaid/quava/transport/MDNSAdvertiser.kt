@@ -12,7 +12,14 @@ class MdnsAdvertiser(private val context: Context) {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var listener: NsdManager.RegistrationListener? = null
 
-    fun start(port: Int, peerDeviceId: String) {
+    /**
+     * Starts advertising. Returns false when Android refuses, which on
+     * Android 17+ means local network access has not been granted; the
+     * caller can try again once it is.
+     */
+    fun start(port: Int, peerDeviceId: String): Boolean {
+        if (listener != null) return true
+
         multicastLock = wifi.createMulticastLock("quava-mdns").apply {
             setReferenceCounted(false)
             acquire()
@@ -26,7 +33,7 @@ class MdnsAdvertiser(private val context: Context) {
             setAttribute("peer_device_id", peerDeviceId)
         }
 
-        listener = object : NsdManager.RegistrationListener {
+        val registration = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {
                 Log.d(TAG, "mdns registered as ${i.serviceName}")
             }
@@ -44,8 +51,16 @@ class MdnsAdvertiser(private val context: Context) {
             }
         }
 
-
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        return try {
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+            listener = registration
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "mdns registration refused: ${e.message}")
+            multicastLock?.takeIf { it.isHeld }?.release()
+            multicastLock = null
+            false
+        }
     }
 
     fun stop() {
