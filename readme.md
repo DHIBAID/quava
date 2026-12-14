@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/icon-dark.svg">
+    <img src="docs/media/icon-light.svg" alt="Quava icon: a duck whose round head forms a Q" width="96">
+  </picture>
+</p>
+
 # Quava
 
 Connect an Android phone to a Linux computer: notifications, clipboard, media
