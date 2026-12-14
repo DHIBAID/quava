@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         settingsOpen -> {
+                            BackHandler { settingsOpen = false }
                             NotificationSettingsScreen(
                                 onBack = { settingsOpen = false }
                             )

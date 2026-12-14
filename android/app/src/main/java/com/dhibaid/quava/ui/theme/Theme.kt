@@ -111,6 +111,7 @@ fun QuavaTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = QuavaShapes,
         content = content
     )
 }

@@ -12,18 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +42,17 @@ import androidx.compose.foundation.text.BasicTextField
 import com.dhibaid.quava.model.RemoteInput
 import com.dhibaid.quava.transport.PairingServer
 import kotlin.math.abs
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import com.dhibaid.quava.ui.components.ScreenTopBar
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,39 +62,41 @@ fun RemoteControlScreen(server: PairingServer, onBack: () -> Unit) {
     val focusRequester = remember { FocusRequester() }
     var editorValue by remember { mutableStateOf(editorValue()) }
 
+    val colors = MaterialTheme.colorScheme
+    val hairline = colors.outlineVariant.copy(alpha = 0.12f)
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Remote Input") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            ScreenTopBar(
+                title = "Touchpad",
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = {
                         focusRequester.requestFocus()
                         keyboard?.show()
                     }) {
-                        Icon(Icons.Filled.Keyboard, contentDescription = "Show keyboard")
+                        Icon(Icons.Filled.Keyboard, contentDescription = "Type on your computer")
                     }
                 },
             )
         },
     ) { padding ->
+        // The pad and its buttons are one object, like a laptop touchpad.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .imePadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .border(1.dp, hairline, MaterialTheme.shapes.medium),
         ) {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(20.dp),
-                    )
+                    .background(colors.surfaceContainerLow)
                     .pointerInput(server) {
                         awaitEachGesture {
                             val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -138,6 +147,13 @@ fun RemoteControlScreen(server: PairingServer, onBack: () -> Unit) {
                         }
                     },
             ) {
+                Text(
+                    text = "Drag to move · Tap to click\nTwo fingers to scroll",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    textAlign = TextAlign.Center,
+                )
+
                 // IME text is sent as text payloads, not synthesized letter
                 // keycodes. Keep active composition in the editor until commit.
                 BasicTextField(
@@ -190,26 +206,29 @@ fun RemoteControlScreen(server: PairingServer, onBack: () -> Unit) {
                 )
             }
 
+            HorizontalDivider(color = hairline)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(56.dp),
             ) {
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = { clickMouseButton(server, BUTTON_LEFT) },
-                ) { Text("LMB") }
-
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = { clickMouseButton(server, BUTTON_MIDDLE) },
-                ) { Text("MMB") }
-
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = { clickMouseButton(server, BUTTON_RIGHT) },
-                ) { Text("RMB") }
+                listOf(
+                    "Left" to BUTTON_LEFT,
+                    "Middle" to BUTTON_MIDDLE,
+                    "Right" to BUTTON_RIGHT,
+                ).forEachIndexed { index, (label, button) ->
+                    if (index > 0) VerticalDivider(color = hairline)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(colors.surfaceContainer)
+                            .clickable { clickMouseButton(server, button) },
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    }
+                }
             }
         }
     }

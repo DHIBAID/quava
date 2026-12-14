@@ -1,7 +1,6 @@
 package com.dhibaid.quava.ui
 
 import android.content.Intent
-import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,48 +16,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,9 +54,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -77,8 +66,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhibaid.quava.service.BackgroundRestrictions
 import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.transport.PairingServer
+import com.dhibaid.quava.ui.components.Group
+import com.dhibaid.quava.ui.components.ListBox
+import com.dhibaid.quava.ui.components.ListDivider
+import com.dhibaid.quava.ui.components.ListRow
 import com.dhibaid.quava.ui.theme.accentColor
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,9 +85,7 @@ fun HomeScreen(
 ) {
     val state by server.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-
+    var menuOpen by remember { mutableStateOf(false) }
     var confirmUnpair by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
@@ -120,108 +110,111 @@ fun HomeScreen(
     var killAcknowledged by remember { mutableIntStateOf(0) }
     val background = remember(resumeCount, killAcknowledged) { BackgroundRestrictions.check(context) }
 
-    fun closeDrawerThen(action: () -> Unit) {
-        scope.launch { drawerState.close() }
-        action()
-    }
-
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            QuavaDrawer(
-                hostName = state.hostName,
-                connected = state.connected,
-                paired = state.paired,
-                onSettingsClick = { closeDrawerThen(onSettingsClick) },
-                onUnpairClick = { closeDrawerThen { confirmUnpair = true } },
-                onAboutClick = { closeDrawerThen { showAbout = true } },
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                // The computer is what this app is about, so it names the screen.
+                title = {
+                    Column {
+                        Text(
+                            text = state.hostName ?: "Quava",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        ConnectionLabel(paired = state.paired, connected = state.connected)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (state.paired) {
+                                DropdownMenuItem(
+                                    text = { Text("Unpair", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        menuOpen = false
+                                        confirmUnpair = true
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("About Quava") },
+                                onClick = {
+                                    menuOpen = false
+                                    showAbout = true
+                                },
+                            )
+                        }
+                    }
+                },
             )
         },
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "Quava",
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Menu")
-                        }
-                    },
-                )
-            },
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (!localNetworkAccess) {
-                    LocalNetworkAccessCard(onGrant = onGrantLocalNetworkAccess)
-                }
-
-                if (state.confirmationPending) {
-                    PairingRequestCard(
-                        peerName = state.pendingPeerName,
-                        pairingCode = state.pairingCode,
-                        onReject = server::rejectPairing,
-                        onConfirm = server::confirmPairing,
-                    )
-                } else {
-                    StatusCard(
-                        paired = state.paired,
-                        connected = state.connected,
-                        hostName = state.hostName,
-                        status = state.status,
-                    )
-                }
-
-                if (state.connected) {
-                    Text(
-                        text = "CONTROL YOUR COMPUTER",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        FeatureTile(
-                            icon = Icons.Filled.MusicNote,
-                            title = "Media",
-                            caption = "Play, pause, skip",
-                            onClick = onMediaControlClick,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FeatureTile(
-                            icon = Icons.Filled.Mouse,
-                            title = "Remote input",
-                            caption = "Touchpad & keyboard",
-                            onClick = onRemoteControlClick,
-                            modifier = Modifier.weight(1f),
-                        )
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            if (!localNetworkAccess) {
+                Notice(
+                    icon = Icons.Filled.Wifi,
+                    title = "Allow local network access",
+                    body = "Quava talks to your computer over your Wi-Fi network. " +
+                            "Until you allow this, your computer can't find or connect to this phone.",
+                    urgent = true,
+                ) {
+                    Button(onClick = onGrantLocalNetworkAccess, shape = MaterialTheme.shapes.small) {
+                        Text("Allow")
                     }
-                    FeatureTile(
-                        icon = Icons.Filled.Terminal,
-                        title = "Terminal",
-                        caption = "Run commands",
-                        onClick = onTerminalClick,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (!state.confirmationPending && !state.paired) {
-                    HowToPairCard()
                 }
+            }
+
+            when {
+                state.confirmationPending -> PairingRequestCard(
+                    peerName = state.pendingPeerName,
+                    pairingCode = state.pairingCode,
+                    onReject = server::rejectPairing,
+                    onConfirm = server::confirmPairing,
+                )
+
+                state.connected -> Group(title = "Control your computer") {
+                    ListRow(
+                        title = "Media",
+                        subtitle = "What's playing, volume and outputs",
+                        icon = Icons.Filled.MusicNote,
+                        onClick = onMediaControlClick,
+                    )
+                    ListDivider()
+                    ListRow(
+                        title = "Touchpad and keyboard",
+                        subtitle = "Move the pointer and type",
+                        icon = Icons.Filled.Mouse,
+                        onClick = onRemoteControlClick,
+                    )
+                    ListDivider()
+                    ListRow(
+                        title = "Terminal",
+                        subtitle = "A shell on your computer",
+                        icon = Icons.Filled.Terminal,
+                        onClick = onTerminalClick,
+                    )
+                }
+
+                state.paired -> Group(title = null) {
+                    ListRow(title = "Not connected", subtitle = state.status)
+                }
+
+                else -> HowToPairCard(status = state.status)
+            }
 
                 if (!notificationAccess) {
                     NotificationAccessCard(onEnable = onEnableNotificationAccess)
@@ -264,7 +257,6 @@ fun HomeScreen(
                 }
 
                 Spacer(Modifier.height(8.dp))
-            }
         }
     }
 
@@ -311,247 +303,94 @@ fun HomeScreen(
     }
 }
 
-// ---- Cards ---------------------------------------------------------------------------
+// ---- Pieces -------------------------------------------------------------------------
 
+/** "● Connected" under the computer's name in the top bar. */
 @Composable
-private fun StatusCard(
-    paired: Boolean,
-    connected: Boolean,
-    hostName: String?,
-    status: String,
-) {
+private fun ConnectionLabel(paired: Boolean, connected: Boolean) {
     val colors = MaterialTheme.colorScheme
-
-    val headline = when {
-        connected -> hostName ?: "Connected"
-        paired -> hostName ?: "Paired computer"
-        else -> "Not paired yet"
-    }
-    val label = when {
-        connected -> "Connected"
-        paired -> "Offline"
-        else -> "Waiting"
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-    ) {
-        Column(
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(if (connected) colors.primary else colors.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Computer,
-                        contentDescription = null,
-                        tint = if (connected) colors.onPrimary else colors.onSurfaceVariant,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    StatusPill(label = label, active = connected)
-                }
-            }
-
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(label: String, active: Boolean) {
-    val colors = MaterialTheme.colorScheme
-
-    Surface(
-        shape = CircleShape,
-        color = if (active) colors.primary.copy(alpha = 0.18f) else colors.surfaceContainerHighest,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(if (active) colors.primary else colors.outline),
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (active) accentColor() else colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeatureTile(
-    icon: ImageVector,
-    title: String,
-    caption: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-
-    Card(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accentColor())
-            }
-
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (connected) colors.primary else colors.outline),
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = when {
+                connected -> "Connected"
+                paired -> "Offline"
+                else -> "Not paired"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+        )
     }
 }
 
 /**
- * Android 17+ blocks the LAN until the user grants local network access, and
- * without it the computer can neither find nor reach the phone.
+ * Something that needs the user's attention: an icon, a title, a sentence or
+ * two, and the buttons that fix it. [urgent] tints it with the error colours.
  */
 @Composable
-private fun LocalNetworkAccessCard(onGrant: () -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun Notice(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    urgent: Boolean = false,
+    actions: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val container = if (urgent) colors.errorContainer else colors.surfaceContainerLow
+    val content = if (urgent) colors.onErrorContainer else colors.onSurface
+    val secondary = if (urgent) colors.onErrorContainer else colors.onSurfaceVariant
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.errorContainer),
+        shape = MaterialTheme.shapes.medium,
+        color = container,
+        contentColor = content,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Icon(
-                    imageVector = Icons.Filled.Wifi,
+                    imageVector = icon,
                     contentDescription = null,
-                    tint = colors.onErrorContainer,
-                    modifier = Modifier.size(28.dp),
+                    tint = if (urgent) content else accentColor(),
+                    modifier = Modifier.size(22.dp),
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = "Allow local network access",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onErrorContainer,
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Quava talks to your computer over your Wi-Fi network. " +
-                                "Until you allow this, your computer can't find or connect to this phone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onErrorContainer,
-                    )
+                    Text(text = body, style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
             }
-            Button(onClick = onGrant, modifier = Modifier.align(Alignment.End)) { Text("Allow") }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            ) {
+                actions()
+            }
         }
     }
 }
 
 @Composable
 private fun NotificationAccessCard(onEnable: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+    Notice(
+        icon = Icons.Filled.NotificationsActive,
+        title = "Show phone notifications on your computer",
+        body = "Quava needs notification access to forward them.",
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.NotificationsActive,
-                contentDescription = null,
-                tint = colors.tertiary,
-                modifier = Modifier.size(28.dp),
-            )
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Show phone notifications on your computer",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Quava needs notification access to forward them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-
-            OutlinedButton(onClick = onEnable) { Text("Enable") }
-        }
+        TextButton(onClick = onEnable) { Text("Enable") }
     }
 }
 
@@ -561,7 +400,6 @@ private fun NotificationAccessCard(onEnable: () -> Unit) {
  * "Unrestricted" battery setting, or the phone maker's own battery manager.
  */
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 private fun BackgroundReliabilityCard(
     status: BackgroundRestrictions.Status,
     onAllow: () -> Unit,
@@ -569,7 +407,6 @@ private fun BackgroundReliabilityCard(
     onLearnMore: () -> Unit,
     onDismissKill: (() -> Unit)?,
 ) {
-    val colors = MaterialTheme.colorScheme
     val oemName = status.oem?.displayName
 
     val title = when {
@@ -593,100 +430,44 @@ private fun BackgroundReliabilityCard(
     }
     val fixInAndroid = status.backgroundRestricted || !status.ignoringBatteryOptimizations
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.BatteryAlert,
-                    contentDescription = null,
-                    tint = colors.tertiary,
-                    modifier = Modifier.size(28.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = body,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
+    Notice(icon = Icons.Filled.BatteryAlert, title = title, body = body) {
+        onDismissKill?.let { TextButton(onClick = it) { Text("Dismiss") } }
+        TextButton(onClick = onLearnMore) { Text("Learn more") }
+        if (onOpenOemSettings != null) {
+            OutlinedButton(onClick = onOpenOemSettings, shape = MaterialTheme.shapes.small) {
+                Text("$oemName settings")
             }
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                onDismissKill?.let { TextButton(onClick = it) { Text("Dismiss") } }
-                TextButton(onClick = onLearnMore) { Text("Learn more") }
-                if (onOpenOemSettings != null) {
-                    OutlinedButton(onClick = onOpenOemSettings) { Text("$oemName settings") }
-                }
-                if (fixInAndroid) {
-                    Button(onClick = onAllow) {
-                        Text(if (status.backgroundRestricted) "App settings" else "Allow")
-                    }
-                }
+        }
+        if (fixInAndroid) {
+            Button(onClick = onAllow, shape = MaterialTheme.shapes.small) {
+                Text(if (status.backgroundRestricted) "App settings" else "Allow")
             }
         }
     }
 }
 
 @Composable
-private fun HowToPairCard() {
+private fun HowToPairCard(status: String) {
     val colors = MaterialTheme.colorScheme
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Pair with your computer",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-
-            listOf(
-                "Keep Quava open on this phone.",
-                "On your computer, open Quava and choose Find devices.",
-                "Pick this phone, then check that the codes match.",
-            ).forEachIndexed { index, step ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "${index + 1}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor(),
-                    )
-                    Text(
-                        text = step,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
+    Group(title = "Pair with your computer", description = status) {
+        listOf(
+            "Keep Quava open on this phone.",
+            "On your computer, open Quava and search for phones.",
+            "Pick this phone, then check that the codes match.",
+        ).forEachIndexed { index, step ->
+            if (index > 0) ListDivider()
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor(),
+                )
+                Text(text = step, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             }
         }
     }
@@ -701,146 +482,53 @@ private fun PairingRequestCard(
 ) {
     val colors = MaterialTheme.colorScheme
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
-    ) {
+    ListBox {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = "Pairing request",
-                style = MaterialTheme.typography.titleLarge,
+                text = "Pair with $peerName?",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
-
             Spacer(Modifier.height(4.dp))
-
             Text(
-                text = peerName,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = colors.primary.copy(alpha = 0.16f),
-            ) {
-                Text(
-                    text = pairingCode,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp),
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 4.sp,
-                    color = accentColor(),
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                text = "Make sure this code matches the one on your computer.",
+                text = "Check that this code matches the one on your computer.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-
-            Spacer(Modifier.height(22.dp))
-
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = pairingCode,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 4.sp,
+            )
+            Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(onClick = onReject, modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = onReject,
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.small,
+                ) {
                     Text("Reject")
                 }
-                Button(onClick = onConfirm, modifier = Modifier.weight(1f)) {
-                    Text("Confirm")
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text("Pair")
                 }
             }
-        }
-    }
-}
-
-// ---- Drawer ---------------------------------------------------------------------------
-
-@Composable
-private fun QuavaDrawer(
-    hostName: String?,
-    connected: Boolean,
-    paired: Boolean,
-    onSettingsClick: () -> Unit,
-    onUnpairClick: () -> Unit,
-    onAboutClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-
-    ModalDrawerSheet {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = hostName ?: "Quava",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-            StatusPill(
-                label = when {
-                    connected -> "Connected"
-                    paired -> "Offline"
-                    else -> "Not paired"
-                },
-                active = connected,
-            )
-        }
-
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-        Spacer(Modifier.height(8.dp))
-
-        NavigationDrawerItem(
-            icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
-            label = { Text("Notification settings") },
-            selected = false,
-            onClick = onSettingsClick,
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
-
-        NavigationDrawerItem(
-            icon = { Icon(Icons.Filled.Info, contentDescription = null) },
-            label = { Text("About Quava") },
-            selected = false,
-            onClick = onAboutClick,
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
-
-        if (paired) {
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-            Spacer(Modifier.height(8.dp))
-
-            NavigationDrawerItem(
-                icon = {
-                    Icon(
-                        Icons.Filled.LinkOff,
-                        contentDescription = null,
-                        tint = colors.error,
-                    )
-                },
-                label = { Text("Unpair", color = colors.error) },
-                selected = false,
-                onClick = onUnpairClick,
-                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-            )
         }
     }
 }

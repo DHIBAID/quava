@@ -86,6 +86,10 @@ import com.dhibaid.quava.ssh.TerminalEmulator
 import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.theme.WarmDarkContainerLowest
 import com.dhibaid.quava.ui.theme.accentColor
+import com.dhibaid.quava.ui.components.FlatKey
+import com.dhibaid.quava.ui.components.ScreenTopBar
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.VerticalAlignBottom
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -226,32 +230,16 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
 
     Scaffold(
         contentWindowInsets = WindowInsets.ime,
+        containerColor = TerminalBackground,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${state.hostName ?: state.hostAddress ?: "Terminal"}:",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        StatusDot(
-                            connected = state.connected,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                        Text(
-                            if (state.connected) "Connected" else "Disconnected",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
+            ScreenTopBar(
+                title = state.hostName ?: state.hostAddress ?: "Terminal",
+                subtitle = if (state.connected) "Terminal" else "Disconnected",
+                onBack = onBack,
                 actions = {
+                    IconButton(onClick = ::pasteFromClipboard) {
+                        Icon(Icons.Filled.ContentPaste, "Paste")
+                    }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.MoreVert, "Terminal settings")
@@ -273,14 +261,6 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
                                     menuOpen = false
                                 },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Paste") },
-                                onClick = {
-                                    pasteFromClipboard()
-                                    menuOpen = false
-                                },
-                                leadingIcon = { Icon(Icons.Filled.ContentPaste, null) },
                             )
                             DropdownMenuItem(
                                 text = { Text("Smaller text") },
@@ -306,15 +286,13 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
             Box(
                 modifier = Modifier
+                    // Full-bleed, like a terminal app: no inset box, no corners.
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
                     .background(TerminalBackground)
                     .onSizeChanged { size ->
                         val columns = (size.width / with(density) { (fontSize.value * 0.6f).dp.toPx() }).toInt()
@@ -327,7 +305,7 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
                         onClick = ::focusTerminal,
                     )
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 TerminalText(
                     snapshot = snapshot,
@@ -373,47 +351,37 @@ fun SshTerminalScreen(server: PairingServer, scope: CoroutineScope, onBack: () -
                 )
             }
 
+            // Keys the phone keyboard lacks, in one slim strip above it.
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.12f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(toolbarScrollState),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .horizontalScroll(toolbarScrollState)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TerminalKey("ESC") { send("\u001b") }
-                TerminalKey("TAB") { send("\t") }
-                TerminalKey("CTRL", active = ctrlArmed) { ctrlArmed = !ctrlArmed }
+                TerminalKey("Esc") { send("\u001b") }
+                TerminalKey("Tab") { send("\t") }
+                TerminalKey("Ctrl", active = ctrlArmed) { ctrlArmed = !ctrlArmed }
                 listOf(
                     Triple("Left", Icons.AutoMirrored.Filled.KeyboardArrowLeft, "\u001b[D"),
                     Triple("Up", Icons.Filled.KeyboardArrowUp, "\u001b[A"),
                     Triple("Down", Icons.Filled.KeyboardArrowDown, "\u001b[B"),
                     Triple("Right", Icons.AutoMirrored.Filled.KeyboardArrowRight, "\u001b[C"),
                 ).forEach { (label, icon, value) ->
-                    TerminalKey(label, icon = icon, minWidth = 40.dp) { send(value) }
+                    TerminalKey(label, icon = icon) { send(value) }
                 }
                 listOf(
-                    "HOME" to "\u001b[H",
-                    "END" to "\u001b[F",
-                    "CTRL-C" to "\u0003",
-                    "CTRL-D" to "\u0004",
-                    "CTRL-L" to "\u000c",
+                    "Home" to "\u001b[H",
+                    "End" to "\u001b[F",
+                    "^C" to "\u0003",
+                    "^D" to "\u0004",
+                    "^L" to "\u000c",
                 ).forEach { (label, value) -> TerminalKey(label) { send(value) } }
-                IconButton(onClick = ::pasteFromClipboard, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.ContentPaste,
-                        "Paste",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = { uiScope.launch { scrollState.animateScrollTo(scrollState.maxValue) } },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        "Scroll to bottom",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                TerminalKey("Scroll to bottom", icon = Icons.Filled.VerticalAlignBottom) {
+                    uiScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
                 }
             }
         }
@@ -503,48 +471,28 @@ private fun TerminalText(
 }
 
 @Composable
-private fun StatusDot(connected: Boolean, modifier: Modifier = Modifier) {
-    val accent = accentColor()
-    Box(
-        modifier = modifier
-            .size(8.dp)
-            .background(if (connected) accent else MaterialTheme.colorScheme.outline, RoundedCornerShape(50)),
-    )
-}
-
-@Composable
 private fun TerminalKey(
     label: String,
     active: Boolean = false,
-    minWidth: androidx.compose.ui.unit.Dp = 0.dp,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = accentColor()
-    Surface(
+    FlatKey(
         onClick = onClick,
-        color = if (active) accent.copy(alpha = 0.2f) else colors.surfaceContainerHigh,
-        contentColor = if (active) accent else colors.onSurfaceVariant,
-        shape = RoundedCornerShape(8.dp),
-        border = if (active) BorderStroke(1.dp, accent) else null,
+        active = active,
+        modifier = Modifier
+            .height(36.dp)
+            .widthIn(min = 44.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = minWidth)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (icon != null) {
-                Icon(icon, label, modifier = Modifier.size(18.dp))
-            } else {
-                Text(
-                    label,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
+        if (icon != null) {
+            Icon(icon, label, modifier = Modifier.size(20.dp), tint = colors.onSurface)
+        } else {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) accentColor() else colors.onSurface,
+            )
         }
     }
 }

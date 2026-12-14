@@ -70,6 +70,30 @@ import com.dhibaid.quava.model.HostMediaState
 import com.dhibaid.quava.model.MediaActions
 import com.dhibaid.quava.model.MediaControl
 import com.dhibaid.quava.transport.PairingServer
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import com.dhibaid.quava.ui.components.Group
+import com.dhibaid.quava.ui.components.ListDivider
+import com.dhibaid.quava.ui.components.QuavaSlider
+import com.dhibaid.quava.ui.components.RadioDot
+import com.dhibaid.quava.ui.components.ScreenTopBar
+import com.dhibaid.quava.ui.theme.accentColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -101,15 +125,6 @@ fun MediaControlScreen(
         mutableFloatStateOf(state.volume.toFloat().coerceIn(0f, 1f))
     }
 
-    val artworkModifier = Modifier
-        .size(240.dp)
-        .clip(RoundedCornerShape(6.dp))
-        .border(
-            width = 2.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-            shape = RoundedCornerShape(6.dp),
-        )
-
     val send: (MediaControl) -> Unit = { server.sendMediaControl(it) }
 
     // Request a snapshot when the screen opens. Subsequent state comes from
@@ -122,254 +137,238 @@ fun MediaControlScreen(
         volume = state.volume.toFloat().coerceIn(0f, 1f)
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Host Media") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showSystemAudio = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "System audio and output devices",
-                        )
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
+    val decodedArtwork by produceState<ImageBitmap?>(initialValue = null, key1 = state.artwork) {
+        val bytes = state.artwork
+        value = if (bytes == null) null else withContext(Dispatchers.Default) {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }
+    }
+    val artworkUrl = state.artworkUrl.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    val dark = isSystemInDarkTheme()
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // The cover, blurred huge behind everything, like the desktop player.
+        // Blur needs Android 12; older phones just get the plain background.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val backdrop = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            PlayerSelector(state = state, onSelect = { send(MediaControl(MediaActions.SELECT_PLAYER, busName = it)) })
+                .scale(1.4f)
+                .blur(80.dp, BlurredEdgeTreatment.Unbounded)
+                .alpha(if (dark) 0.35f else 0.18f)
+            // Same as the desktop: 40% brightness in the dark theme.
+            val dim = if (dark) {
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.4f, 0.4f, 0.4f, 1f) })
+            } else null
+            when {
+                decodedArtwork != null -> Image(
+                    bitmap = decodedArtwork!!,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = dim,
+                    modifier = backdrop,
+                )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(240.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val artwork by produceState<ImageBitmap?>(
-                    initialValue = null,
-                    key1 = state.artwork,
-                ) {
-                    val bytes = state.artwork
-                    value = if (bytes == null) {
-                        null
-                    } else {
-                        withContext(Dispatchers.Default) {
-                            BitmapFactory
-                                .decodeByteArray(bytes, 0, bytes.size)
-                                ?.asImageBitmap()
+                artworkUrl != null -> AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = dim,
+                    modifier = backdrop,
+                )
+            }
+        }
+
+        Scaffold(
+            containerColor = Color.Transparent,
+            // A transparent container makes Material derive black content;
+            // name the colour so titles and icons stay light on the backdrop.
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                ScreenTopBar(
+                    title = { PlayerSelector(state = state, onSelect = { send(MediaControl(MediaActions.SELECT_PLAYER, busName = it)) }) },
+                    onBack = onBack,
+                    containerColor = Color.Transparent,
+                    actions = {
+                        IconButton(onClick = { showSystemAudio = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Speaker,
+                                contentDescription = "Audio outputs",
+                            )
                         }
-                    }
-                }
-
-                val decodedArtwork = artwork
-
-                when {
-                    decodedArtwork != null -> {
-                        Image(
-                            bitmap = decodedArtwork,
-                            modifier = artworkModifier,
+                    },
+                )
+            },
+        ) { padding ->
+            // Fits the screen without scrolling: the cover takes whatever
+            // height the controls leave.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = 320.dp)
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                        .shadow(12.dp, MaterialTheme.shapes.medium)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        decodedArtwork != null -> Image(
+                            bitmap = decodedArtwork!!,
+                            modifier = Modifier.fillMaxSize(),
                             contentDescription = "Album artwork",
                             contentScale = ContentScale.Crop,
                         )
-                    }
 
-                    state.artworkUrl.startsWith("https://") ||
-                            state.artworkUrl.startsWith("http://") -> {
-                        AsyncImage(
-                            model = state.artworkUrl,
-                            modifier = artworkModifier,
+                        artworkUrl != null -> AsyncImage(
+                            model = artworkUrl,
+                            modifier = Modifier.fillMaxSize(),
                             contentDescription = "Album artwork",
                             contentScale = ContentScale.Crop,
                         )
-                    }
 
-                    else -> {
-                        Icon(
+                        else -> Icon(
                             imageVector = Icons.Filled.MusicNote,
-                            contentDescription = "No album artwork",
-                            modifier = Modifier.size(96.dp),
+                            contentDescription = null,
+                            modifier = Modifier.size(72.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
 
-            Text(
-                text = listOf(state.title, state.artists)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" • "),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    animationMode = MarqueeAnimationMode.Immediately,
-                ),
-            )
-
-            if (state.error != null) {
-                Text(
-                    text = state.error.orEmpty(),
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else if (!state.available) {
-                Text(
-                    text = "No active media player was reported by the host.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-
-            PlaybackProgress(
-                state = state,
-                onSeek = { positionMs ->
-                    send(
-                        MediaControl(
-                            action = MediaActions.SEEK_TO,
-                            positionMs = positionMs,
-                        ),
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                     )
-                },
-            )
+                    Text(
+                        text = when {
+                            state.error != null -> state.error.orEmpty()
+                            else -> listOf(state.artists, state.album).filter { it.isNotBlank() }.joinToString(" · ")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        send(
-                            MediaControl(
-                                MediaActions.SHUFFLE,
-                                enabled = !state.shuffle,
-                            ),
-                        )
+                PlaybackProgress(
+                    state = state,
+                    onSeek = { positionMs ->
+                        send(MediaControl(action = MediaActions.SEEK_TO, positionMs = positionMs))
                     },
-                    enabled = state.available,
-                ) {
-                    Icon(
-                        Icons.Filled.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (state.shuffle) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    )
-                }
+                )
 
-                IconButton(
-                    onClick = { send(MediaControl(MediaActions.PREVIOUS)) },
-                    enabled = state.available && state.canGoPrevious,
-                    modifier = Modifier.size(56.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous",
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
+                    ToggleIcon(
+                        icon = Icons.Filled.Shuffle,
+                        description = "Shuffle",
+                        active = state.shuffle,
+                        enabled = state.available,
+                    ) { send(MediaControl(MediaActions.SHUFFLE, enabled = !state.shuffle)) }
 
-                IconButton(
-                    onClick = { send(MediaControl(MediaActions.PLAY_PAUSE)) },
-                    enabled = state.available,
-                    modifier = Modifier
-                        .size(76.dp)
-                        .clip(RoundedCornerShape(38.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                ) {
-                    Icon(
-                        imageVector = if (state.playbackStatus == "Playing") {
-                            Icons.Filled.Pause
-                        } else {
-                            Icons.Filled.PlayArrow
-                        },
-                        contentDescription = "Play or pause",
-                        modifier = Modifier.size(42.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
+                    IconButton(
+                        onClick = { send(MediaControl(MediaActions.PREVIOUS)) },
+                        enabled = state.available && state.canGoPrevious,
+                    ) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(30.dp))
+                    }
 
-                IconButton(
-                    onClick = { send(MediaControl(MediaActions.NEXT)) },
-                    enabled = state.available && state.canGoNext,
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.SkipNext,
-                        contentDescription = "Next",
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        send(
-                            MediaControl(
-                                MediaActions.LOOP,
-                                loopStatus = nextLoop(state.loopStatus),
-                            ),
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(enabled = state.available) { send(MediaControl(MediaActions.PLAY_PAUSE)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (state.playbackStatus == "Playing") Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = "Play or pause",
+                            modifier = Modifier.size(34.dp),
+                            tint = MaterialTheme.colorScheme.onPrimary,
                         )
-                    },
-                    enabled = state.available,
+                    }
+
+                    IconButton(
+                        onClick = { send(MediaControl(MediaActions.NEXT)) },
+                        enabled = state.available && state.canGoNext,
+                    ) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "Next", modifier = Modifier.size(30.dp))
+                    }
+
+                    ToggleIcon(
+                        icon = if (state.loopStatus == "Track") Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        description = "Repeat: ${state.loopStatus}",
+                        active = state.loopStatus != "None",
+                        enabled = state.available,
+                    ) { send(MediaControl(MediaActions.LOOP, loopStatus = nextLoop(state.loopStatus))) }
+                }
+
+                Row(
+                    modifier = Modifier.widthIn(max = 280.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        imageVector = if (state.loopStatus == "Track") {
-                            Icons.Filled.RepeatOne
-                        } else {
-                            Icons.Filled.Repeat
+                        Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    QuavaSlider(
+                        value = volume,
+                        enabled = state.available,
+                        onValueChange = { volume = it },
+                        onValueChangeFinished = {
+                            send(MediaControl(action = MediaActions.VOLUME, volume = volume.toDouble()))
                         },
-                        contentDescription = "Loop: ${state.loopStatus}",
-                        tint = if (state.loopStatus != "None") {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
-
-            Text(
-                text = "Player volume ${(volume * 100).toInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-            )
-
-            Slider(
-                value = volume,
-                enabled = state.available,
-                onValueChange = { volume = it },
-                onValueChangeFinished = {
-                    send(
-                        MediaControl(
-                            action = MediaActions.VOLUME,
-                            volume = volume.toDouble(),
-                        ),
-                    )
-                },
-            )
         }
+    }
+}
+
+/** Shuffle/repeat: tinted with the accent on a soft square when on, like the desktop. */
+@Composable
+private fun ToggleIcon(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent),
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (active) accentColor() else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -424,8 +423,11 @@ private fun PlaybackProgress(
         }
     }
 
-    Slider(
+    // One unit, so the parent's spacing doesn't push the times off the bar.
+    Column(modifier = Modifier.fillMaxWidth()) {
+    QuavaSlider(
         value = progress,
+        modifier = Modifier.fillMaxWidth(),
         enabled = state.available &&
                 state.canSeek &&
                 state.durationUs > 0L,
@@ -448,11 +450,14 @@ private fun PlaybackProgress(
         Text(
             formatTime((state.durationUs * progress).toLong()),
             style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             formatTime(state.durationUs),
             style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
     }
 }
 
@@ -470,79 +475,60 @@ private fun SystemAudioScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Output devices") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-            )
-        },
+        topBar = { ScreenTopBar(title = "Audio outputs", onBack = onBack) },
     ) { padding ->
-        if (state.outputDevices.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "No output devices found. Check that the host audio service is running.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            return@Scaffold
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            // Default first; sortedBy is stable, so the host's order is kept otherwise.
-            val devices = remember(state.outputDevices) {
-                state.outputDevices.sortedBy { !it.isDefault }
-            }
-            devices.forEachIndexed { index, device ->
-                if (index > 0) HorizontalDivider()
-                OutputDeviceRow(
-                    device = device,
-                    onVolume = { newVolume ->
-                        send(
-                            MediaControl(
-                                action = MediaActions.SYSTEM_AUDIO_VOLUME,
-                                busName = device.name,
-                                volume = newVolume,
-                            ),
-                        )
-                    },
-                    onMute = { muted ->
-                        send(
-                            MediaControl(
-                                action = MediaActions.SYSTEM_AUDIO_MUTE,
-                                busName = device.name,
-                                enabled = muted,
-                            ),
-                        )
-                    },
-                    onSetDefault = {
-                        send(
-                            MediaControl(
-                                action = MediaActions.SYSTEM_AUDIO_DEFAULT,
-                                busName = device.name,
-                            ),
-                        )
-                    },
-                )
+            Group(title = "Output devices", description = "Where your computer plays sound") {
+                if (state.outputDevices.isEmpty()) {
+                    Text(
+                        text = "No output devices found. Check that PipeWire or PulseAudio is running.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+                // Default first; sortedBy is stable, so the host's order is kept otherwise.
+                val devices = remember(state.outputDevices) {
+                    state.outputDevices.sortedBy { !it.isDefault }
+                }
+                devices.forEachIndexed { index, device ->
+                    if (index > 0) ListDivider()
+                    OutputDeviceRow(
+                        device = device,
+                        onVolume = { newVolume ->
+                            send(
+                                MediaControl(
+                                    action = MediaActions.SYSTEM_AUDIO_VOLUME,
+                                    busName = device.name,
+                                    volume = newVolume,
+                                ),
+                            )
+                        },
+                        onMute = { muted ->
+                            send(
+                                MediaControl(
+                                    action = MediaActions.SYSTEM_AUDIO_MUTE,
+                                    busName = device.name,
+                                    enabled = muted,
+                                ),
+                            )
+                        },
+                        onSetDefault = {
+                            send(
+                                MediaControl(
+                                    action = MediaActions.SYSTEM_AUDIO_DEFAULT,
+                                    busName = device.name,
+                                ),
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -563,21 +549,25 @@ private fun OutputDeviceRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .clickable(enabled = !device.isDefault, onClick = onSetDefault)
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !device.isDefault, onClick = onSetDefault),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = device.isDefault, onClick = onSetDefault)
-            Text(
-                text = device.description,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                modifier = Modifier.weight(1f),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioDot(selected = device.isDefault)
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                )
+                Text(
+                    text = if (device.isDefault) "Default output" else "Tap to use this output",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             IconButton(onClick = { onMute(!device.muted) }) {
                 Icon(
                     imageVector = if (device.muted) {
@@ -586,11 +576,7 @@ private fun OutputDeviceRow(
                         Icons.AutoMirrored.Filled.VolumeUp
                     },
                     contentDescription = if (device.muted) "Unmute" else "Mute",
-                    tint = if (device.muted) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    tint = if (device.muted) accentColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -598,10 +584,10 @@ private fun OutputDeviceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 48.dp, end = 8.dp),
+                .padding(start = 36.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Slider(
+            QuavaSlider(
                 value = volume,
                 onValueChange = { volume = it },
                 onValueChangeFinished = { onVolume(volume.toDouble()) },
@@ -644,9 +630,11 @@ private fun PlayerSelector(state: HostMediaState, onSelect: (String) -> Unit) {
     val label = state.identity.ifBlank { "Host media" }
 
     Box {
-        OutlinedButton(
+        TextButton(
             onClick = { expanded = true },
             enabled = state.players.isNotEmpty(),
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         ) {
             PlayerIcon(
                 state.players.firstOrNull { it.isActive }?.icon,
@@ -654,20 +642,23 @@ private fun PlayerSelector(state: HostMediaState, onSelect: (String) -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (state.players.size > 1) "$label (${state.players.size})" else label,
-                style = MaterialTheme.typography.labelLarge,
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(4.dp))
             Icon(
-                Icons.Filled.ArrowDropDown,
+                Icons.Filled.KeyboardArrowDown,
                 contentDescription = "Choose player",
+                modifier = Modifier.size(20.dp),
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text("Automatic") },
-                leadingIcon = {
-                    if (!state.playerPinned) Icon(Icons.Filled.Check, contentDescription = "Selected")
+                leadingIcon = { Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(28.dp)) },
+                trailingIcon = {
+                    if (!state.playerPinned) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = accentColor())
                 },
                 onClick = { expanded = false; onSelect("") },
             )
@@ -688,7 +679,7 @@ private fun PlayerSelector(state: HostMediaState, onSelect: (String) -> Unit) {
                     leadingIcon = { PlayerIcon(player.icon, Modifier.size(28.dp)) },
                     trailingIcon = {
                         if (state.playerPinned && player.isActive) {
-                            Icon(Icons.Filled.Check, contentDescription = "Selected")
+                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = accentColor())
                         }
                     },
                     onClick = { expanded = false; onSelect(player.busName) },
