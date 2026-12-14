@@ -53,11 +53,14 @@ clean:
 	rm -rf build frontend/dist
 
 # Installed as quava-gui because `quava` is already the command-line tool.
+# The launcher's Exec gets the full path: GNOME hides launchers whose program
+# isn't on its own PATH, which usually lacks ~/.local/bin.
 install: build
 	install -Dm755 $(TARGET) "$(HOME)/.local/bin/quava-gui"
 	install -Dm644 res/icon.png "$(HOME)/.local/share/icons/hicolor/192x192/apps/io.quava.Desktop.png"
 	install -Dm644 res/io.quava.Desktop.svg "$(HOME)/.local/share/icons/hicolor/scalable/apps/io.quava.Desktop.svg"
-	install -Dm644 res/io.quava.Desktop.desktop "$(HOME)/.local/share/applications/io.quava.Desktop.desktop"
+	sed 's|^Exec=quava-gui$$|Exec=$(HOME)/.local/bin/quava-gui|' res/io.quava.Desktop.desktop \
+		| install -Dm644 /dev/stdin "$(HOME)/.local/share/applications/io.quava.Desktop.desktop"
 	-gtk-update-icon-cache -q -t "$(HOME)/.local/share/icons/hicolor"
 	-update-desktop-database -q "$(HOME)/.local/share/applications"
 	@echo "Installed Quava. Launch it from your app menu or run quava-gui."

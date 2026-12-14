@@ -41,16 +41,17 @@ func registerDesktopEntry(icon, iconSVG []byte) {
 	writeIfChanged(filepath.Join(dataHome, "applications", appID+".desktop"), []byte(desktopEntry(executable)))
 }
 
-// desktopEntry renders the launcher entry for the given executable. Inside an
-// AppImage the executable lives on a per-run mount (/tmp/.mount_quava-XXXXXX)
-// that vanishes when the app exits, so whenever the binary is the installed
-// "quava-gui" (make install, install.sh, the packages and the AppImage's own
-// usr/bin all use that name) the stable command name is used instead.
+// desktopEntry renders the launcher entry for the given executable. Exec is
+// always a full path: GNOME hides entries whose program it can't find, and
+// its PATH usually lacks ~/.local/bin, where make install and install.sh put
+// the binary. Inside an AppImage the executable lives on a per-run mount
+// (/tmp/.mount_quava-XXXXXX) that vanishes when the app exits, so the
+// AppImage file itself ($APPIMAGE) is used instead.
 func desktopEntry(executable string) string {
-	exec := "quava-gui"
-	if filepath.Base(executable) != "quava-gui" {
-		exec = quoteExec(executable)
+	if appImage := os.Getenv("APPIMAGE"); appImage != "" {
+		executable = appImage
 	}
+	exec := quoteExec(executable)
 	return fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=Quava

@@ -101,7 +101,10 @@ if [ "$ARCH" = "amd64" ]; then
 			[ -f "$DESKTOP" ] || DESKTOP="$ROOT/io.quava.Desktop.desktop"
 			ICON="$ROOT/usr/share/icons/hicolor/192x192/apps/io.quava.Desktop.png"
 			[ -f "$ICON" ] || ICON="$ROOT/.DirIcon"
-			install -Dm644 "$DESKTOP" "$APPS_DIR/io.quava.Desktop.desktop"
+			# Exec gets the full path: GNOME hides launchers whose program
+			# isn't on its own PATH, which usually lacks ~/.local/bin.
+			sed "s|^Exec=.*|Exec=$BIN_DIR/quava-gui|" "$DESKTOP" \
+				| install -Dm644 /dev/stdin "$APPS_DIR/io.quava.Desktop.desktop"
 			install -Dm644 "$ICON" "$ICONS_DIR/io.quava.Desktop.png"
 		else
 			echo "warning: could not unpack the GUI AppImage -- no app-menu entry installed, but $BIN_DIR/quava-gui still works." >&2
