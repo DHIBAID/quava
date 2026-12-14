@@ -120,7 +120,12 @@ class PairingServer(
         synchronized(lock) { activeSession }
     }
 
-    fun start(port: Int): Boolean = try {
+    /** Shown until Android 17+ local network access is granted. */
+    fun waitingForLocalNetworkAccess() {
+        update { it.copy(status = "Waiting for local network access") }
+    }
+
+    fun start(port: Int): Boolean = if (serverSocket != null) true else try {
         ServerSocket().also { ss ->
             ss.reuseAddress = true
             ss.bind(InetSocketAddress(port))

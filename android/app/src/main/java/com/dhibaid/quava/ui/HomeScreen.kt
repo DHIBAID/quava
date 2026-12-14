@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
@@ -74,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhibaid.quava.service.BackgroundRestrictions
+import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.theme.accentColor
 import kotlinx.coroutines.launch
@@ -87,6 +89,7 @@ fun HomeScreen(
     onRemoteControlClick: () -> Unit = {},
     onMediaControlClick: () -> Unit = {},
     onTerminalClick: () -> Unit = {},
+    onGrantLocalNetworkAccess: () -> Unit = {},
 ) {
     val state by server.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,6 +109,9 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // The permission prompt pauses and resumes the activity, so this re-checks
+    // after the user answers it, and after a trip to system settings.
+    val localNetworkAccess = remember(resumeCount) { LocalNetworkAccess.isGranted(context) }
     val notificationAccess = remember(resumeCount) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
@@ -157,6 +163,10 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (!localNetworkAccess) {
+                    LocalNetworkAccessCard(onGrant = onGrantLocalNetworkAccess)
+                }
+
                 if (state.confirmationPending) {
                     PairingRequestCard(
                         peerName = state.pendingPeerName,
@@ -449,6 +459,56 @@ private fun FeatureTile(
                     color = colors.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Android 17+ blocks the LAN until the user grants local network access, and
+ * without it the computer can neither find nor reach the phone.
+ */
+@Composable
+private fun LocalNetworkAccessCard(onGrant: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.errorContainer),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Wifi,
+                    contentDescription = null,
+                    tint = colors.onErrorContainer,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow local network access",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onErrorContainer,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Quava talks to your computer over your Wi-Fi network. " +
+                                "Until you allow this, your computer can't find or connect to this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onErrorContainer,
+                    )
+                }
+            }
+            Button(onClick = onGrant, modifier = Modifier.align(Alignment.End)) { Text("Allow") }
         }
     }
 }

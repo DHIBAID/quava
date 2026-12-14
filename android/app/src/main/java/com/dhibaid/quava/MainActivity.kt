@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
+import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.service.QuavaService
 import com.dhibaid.quava.ui.HomeScreen
 import com.dhibaid.quava.ui.MediaControlScreen
@@ -85,43 +86,52 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var terminalOpen by remember { mutableStateOf(false) }
-                val launcher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (!granted) {
-                        // Permission denied.
+
+                // Android shows one permission prompt at a time and drops a
+                // request made while another is open, so everything asked for
+                // at launch goes through this single request.
+                val launchPermissions = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) { results ->
+                    if (LocalNetworkAccess.permission?.let { it in results } == true) {
+                        LocalNetworkAccess.markAsked(this@MainActivity)
                     }
+                    service?.ensureNetworking()
                 }
 
-                // Optional: lets the computer show whether the phone is on 4G or 5G.
-                val phoneStateLauncher = rememberLauncherForActivityResult(
+                val localNetworkLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
-                ) { }
+                ) {
+                    LocalNetworkAccess.markAsked(this@MainActivity)
+                    service?.ensureNetworking()
+                }
 
                 LaunchedEffect(Unit) {
                     val prefs = getSharedPreferences("quava-permissions", MODE_PRIVATE)
-                    if (
-                        !prefs.getBoolean("asked_phone_state", false) &&
-                        ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.READ_PHONE_STATE
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        prefs.edit { putBoolean("asked_phone_state", true) }
-                        phoneStateLauncher.launch(Manifest.permission.READ_PHONE_STATE)
-                    }
-                }
+                    val wanted = buildList {
+                        // Android 17+: without it Quava cannot reach the computer at all.
+                        LocalNetworkAccess.permission
+                            ?.takeIf { !LocalNetworkAccess.isGranted(this@MainActivity) }
+                            ?.let(::add)
 
-                LaunchedEffect(Unit) {
-                    if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !isGranted(Manifest.permission.POST_NOTIFICATIONS)
+                        ) {
+                            add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+
+                        // Optional, asked once: lets the computer show whether the
+                        // phone is on 4G or 5G, and mute itself during calls.
+                        if (
+                            !prefs.getBoolean("asked_phone_state", false) &&
+                            !isGranted(Manifest.permission.READ_PHONE_STATE)
+                        ) {
+                            prefs.edit { putBoolean("asked_phone_state", true) }
+                            add(Manifest.permission.READ_PHONE_STATE)
+                        }
                     }
+                    if (wanted.isNotEmpty()) launchPermissions.launch(wanted.toTypedArray())
                 }
 
                 LaunchedEffect(openMediaRequested) {
@@ -164,6 +174,18 @@ class MainActivity : ComponentActivity() {
                             onRemoteControlClick = { remoteControlOpen = true },
                             onMediaControlClick = { mediaControlOpen = true },
                             onTerminalClick = { terminalOpen = true },
+                            onGrantLocalNetworkAccess = {
+                                val permission = LocalNetworkAccess.permission
+                                if (permission == null) {
+                                    it.ensureNetworking()
+                                } else if (LocalNetworkAccess.isPermanentlyDenied(this@MainActivity)) {
+                                    // Android no longer shows the prompt; the
+                                    // switch is in Quava's app settings.
+                                    startActivity(LocalNetworkAccess.appSettingsIntent(this@MainActivity))
+                                } else {
+                                    localNetworkLauncher.launch(permission)
+                                }
+                            },
                             onEnableNotificationAccess = {
                                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
@@ -173,6 +195,15 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // Covers access granted from system settings while Quava was in the background.
+        service?.ensureNetworking()
+    }
+
+    private fun isGranted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         unbindService(conn)
