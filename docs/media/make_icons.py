@@ -70,8 +70,10 @@ write(f'{ROOT}/docs/media/icon-dark.svg', DARK_SVG)
 write(f'{ROOT}/docs/media/icon-light.svg', LIGHT_SVG)
 write(f'{ROOT}/docs/media/icon-mono.svg', MONO_SVG)
 
-# ---- Linux: one icon, the dark-theme one (GNOME and KDE don't switch by theme)
+# ---- Linux: one icon, the dark-theme one (GNOME and KDE don't switch by theme).
+# The SVG is what the desktop shows at every size; the PNG is the fallback.
 
+write(f'{ROOT}/linux/res/io.quava.Desktop.svg', DARK_SVG)
 render(DARK_SVG, f'{ROOT}/linux/res/icon.png', 192)
 
 # ---- Android ---------------------------------------------------------------

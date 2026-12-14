@@ -33,5 +33,7 @@ contents:
       mode: 0755
   - src: res/icon.png
     dst: /usr/share/icons/hicolor/192x192/apps/io.quava.Desktop.png
+  - src: res/io.quava.Desktop.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.quava.Desktop.svg
   - src: res/io.quava.Desktop.desktop
     dst: /usr/share/applications/io.quava.Desktop.desktop

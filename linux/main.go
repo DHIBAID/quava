@@ -16,12 +16,15 @@ var assets embed.FS
 //go:embed res/icon.png
 var icon []byte
 
+//go:embed res/io.quava.Desktop.svg
+var iconSVG []byte
+
 func init() {
 	application.RegisterEvent[string](ThemeEvent)
 }
 
 func main() {
-	registerDesktopEntry(icon)
+	registerDesktopEntry(icon, iconSVG)
 
 	var window *application.WebviewWindow
 
