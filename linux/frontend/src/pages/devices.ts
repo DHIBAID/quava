@@ -16,8 +16,9 @@ import {
     emptyState,
     errorText,
     formatSize,
+    group,
     h,
-    pageHeader,
+    list,
     renderIfChanged,
     textButton,
     toast,
@@ -147,9 +148,16 @@ function deviceCard(
 
     const model = str(status, "model");
     const version = str(status, "android_version");
-    const meta = model
-        ? h("span.q-dim", {}, version ? `${model} · Android ${version}` : model)
-        : h("span.q-mono", {}, shortId(id));
+    // Phones often report their model as their name; don't say it twice.
+    const details = [
+        model && model !== name ? model : "",
+        version ? `Android ${version}` : "",
+    ].filter(Boolean);
+    const meta = details.length
+        ? h("span.q-dim.q-ellipsis", {}, details.join(" · "))
+        : model
+          ? null
+          : h("span.q-mono", {}, shortId(id));
 
     const connect = textButton(
         connected ? "Disconnect" : "Connect",
@@ -162,13 +170,26 @@ function deviceCard(
         connected ? "" : "primary",
     );
 
-    const card = h(
-        "article.q-card.q-device",
-        { class: connected ? "connected" : "" },
+    const unpair = textButton(
+        "Unpair",
+        async () => {
+            const confirmed = await confirmDialog({
+                title: `Unpair ${name}?`,
+                detail: "This computer and the phone will both forget each other. You'll need to pair again to reconnect.",
+                confirm: "Unpair",
+                danger: true,
+            });
+            if (confirmed) void deviceAction("unpair", id, "Device unpaired");
+        },
+        "danger",
+    );
+    unpair.classList.add("flat");
+
+    const card = list(
         h(
-            "div.q-device-top",
+            "div.q-list-row.q-device-top",
             {},
-            h("div.q-avatar", {}, icon("phone", 24)),
+            h("div.q-avatar", {}, icon("phone", 22)),
             h(
                 "div.q-device-text",
                 {},
@@ -180,20 +201,25 @@ function deviceCard(
                     meta,
                 ),
             ),
-            connect,
+            h("div.q-row-control", {}, unpair, connect),
         ),
     );
+    card.classList.add("q-device");
+    card.classList.toggle("connected", connected);
 
     if (connected) {
-        card.append(h("div.q-divider", {}));
         card.append(
-            status
-                ? statusStrip(status)
-                : h(
-                      "div.q-dim",
-                      {},
-                      "Waiting for the phone to report its status…",
-                  ),
+            h(
+                "div.q-list-row",
+                {},
+                status
+                    ? statusStrip(status)
+                    : h(
+                          "div.q-dim",
+                          {},
+                          "Waiting for the phone to report its status…",
+                      ),
+            ),
         );
     }
     return card;
@@ -203,13 +229,15 @@ function deviceCard(
 
 export function devicesPage(): Page {
     const pairedBox = h("div.q-stack", {});
-    const nearbyBox = h(
-        "div.q-stack.q-stack-tight",
-        {},
-        emptyState(
-            "search",
-            "Find a new phone",
-            "Open Quava on it, then search this network.",
+    const nearbyBox = list(
+        h(
+            "div.q-list-row",
+            {},
+            h(
+                "div.q-dim",
+                {},
+                "Open Quava on the phone, then search this network for it.",
+            ),
         ),
     );
     let pairedIds = new Set<string>();
@@ -218,10 +246,12 @@ export function devicesPage(): Page {
         if (!reply) {
             pairedIds = new Set();
             renderIfChanged(pairedBox, "offline", () => [
-                emptyState(
-                    "phone",
-                    "Can't reach the Quava daemon",
-                    "Start it with: systemctl --user start quavad",
+                list(
+                    emptyState(
+                        "phone",
+                        "Can't reach the Quava daemon",
+                        "Start it with: systemctl --user start quavad",
+                    ),
                 ),
             ]);
             return;
@@ -250,16 +280,18 @@ export function devicesPage(): Page {
             return cards.length
                 ? cards
                 : [
-                      emptyState(
-                          "phone",
-                          "No paired devices yet",
-                          "Open Quava on your phone, then use Find devices below.",
+                      list(
+                          emptyState(
+                              "phone",
+                              "No paired devices yet",
+                              "Open Quava on your phone, then search for it below.",
+                          ),
                       ),
                   ];
         });
     });
 
-    const findButton = textButton("Find devices", () => void find(), "primary");
+    const findButton = textButton("Search", () => void find(), "", "search");
 
     async function find(): Promise<void> {
         findButton.disabled = true;
@@ -307,12 +339,12 @@ export function devicesPage(): Page {
             action = textButton("Pair", () => void pair(id, name), "primary");
 
         return h(
-            "div.q-row.q-nearby",
+            "div.q-list-row",
             {},
             h(
-                "div.q-grow",
+                "div.q-row-text",
                 {},
-                h("div.q-title", {}, name),
+                h("div.q-row-title", {}, name),
                 h("div.q-mono", {}, address || id),
             ),
             action,
@@ -322,15 +354,8 @@ export function devicesPage(): Page {
     const root = h(
         "section.q-page",
         {},
-        pageHeader("Devices", "Phones paired with this computer."),
         pairedBox,
-        h(
-            "div.q-section-head",
-            {},
-            h("h2.q-section-title", {}, "NEARBY"),
-            findButton,
-        ),
-        nearbyBox,
+        group("Add a phone", null, findButton, nearbyBox),
     );
 
     return { root, shown: () => void refreshDevices() };

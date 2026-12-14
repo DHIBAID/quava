@@ -8,14 +8,21 @@
     </head>
     <body>
         <header class="q-titlebar">
-            <span class="q-wordmark">QUAVA</span>
-            <div class="q-titlebar-actions">
+            <div class="q-titlebar-start">
                 <button
                     id="refresh"
                     class="q-icon-button"
                     title="Refresh devices"
                     aria-label="Refresh devices"
                 ></button>
+            </div>
+            <nav
+                id="nav"
+                class="q-tabs"
+                role="tablist"
+                aria-label="Pages"
+            ></nav>
+            <div class="q-titlebar-end">
                 <button
                     id="minimise"
                     class="q-icon-button q-window-button"
@@ -31,23 +38,13 @@
             </div>
             <div id="progress" class="q-progress" aria-hidden="true"></div>
         </header>
-        <div class="q-body-grid">
-            <aside class="q-sidebar">
-                <nav
-                    id="nav"
-                    class="q-nav-list"
-                    role="tablist"
-                    aria-label="Pages"
-                ></nav>
-                <div class="q-daemon" role="status">
-                    <span id="daemon-dot" class="q-daemon-dot"></span>
-                    <span id="daemon-label" class="q-body">Connecting…</span>
-                </div>
-            </aside>
-            <main id="scroller" class="q-scroller">
-                <div id="content" class="q-column"></div>
-            </main>
+        <div id="banner" class="q-banner" role="status" hidden>
+            Can't reach the Quava daemon. Start it with
+            <code>systemctl --user start quavad</code>
         </div>
+        <main id="scroller" class="q-scroller">
+            <div id="content" class="q-column"></div>
+        </main>
         <div id="toast" class="q-toast" role="status" aria-live="polite"></div>
         <script type="module" src="/src/main.ts"></script>
     </body>

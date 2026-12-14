@@ -60,25 +60,84 @@ export function textButton(
     label: string,
     onClick: () => void,
     variant: "" | "primary" | "danger" = "",
+    kind?: IconKind,
 ): HTMLButtonElement {
-    return h("button.q-button", { class: variant, onclick: onClick }, label);
+    return h(
+        "button.q-button",
+        { class: variant, onclick: onClick },
+        kind ? icon(kind, 16) : null,
+        h("span", {}, label),
+    );
 }
 
-export function pageHeader(
+/**
+ * A titled group of rows, the basic layout unit of every page: a heading
+ * with an optional description and action, then a body (usually a list()).
+ */
+export function group(
     title: string,
-    subtitle: string,
-    action?: Node,
+    description: string | null,
+    action: Node | null,
+    body: Node,
 ): HTMLElement {
     return h(
-        "header.q-page-header",
+        "section.q-group",
         {},
         h(
-            "div",
+            "header.q-group-head",
             {},
-            h("h1.q-page-title", {}, title),
-            h("p.q-page-subtitle", {}, subtitle),
+            h(
+                "div.q-grow",
+                {},
+                h("h2.q-group-title", {}, title),
+                description ? h("p.q-dim", {}, description) : null,
+            ),
+            action,
         ),
-        action ?? null,
+        body,
+    );
+}
+
+/** A boxed list: rows inside one rounded box, split by hairlines. */
+export function list(...rows: Child[]): HTMLDivElement {
+    return h("div.q-list", {}, ...rows);
+}
+
+/** A list row: title and subtitle on the left, an optional control on the right. */
+export function row(
+    title: string,
+    subtitle: string | null,
+    control: Node | null,
+): HTMLElement {
+    return h(
+        "div.q-list-row",
+        {},
+        h(
+            "div.q-row-text",
+            {},
+            h("div.q-row-title", {}, title),
+            subtitle ? h("div.q-dim", {}, subtitle) : null,
+        ),
+        control ? h("div.q-row-control", {}, control) : null,
+    );
+}
+
+/** A list row whose control is too wide to sit beside its title, so it goes underneath. */
+export function blockRow(
+    title: string,
+    subtitle: string | null,
+    ...content: Child[]
+): HTMLElement {
+    return h(
+        "div.q-list-row.q-list-row-block",
+        {},
+        h(
+            "div.q-row-text",
+            {},
+            h("div.q-row-title", {}, title),
+            subtitle ? h("div.q-dim", {}, subtitle) : null,
+        ),
+        ...content,
     );
 }
 
@@ -248,4 +307,151 @@ export function confirmDialog(options: {
         // A destructive action defaults to Cancel; pairing defaults to Pair.
         (options.danger ? cancelButton : confirmButton).focus();
     });
+}
+
+/* ---- Dropdown ------------------------------------------------------------- */
+
+export type Option = { value: string; label: string };
+
+export interface Dropdown {
+    element: HTMLElement;
+    value: string;
+    setOptions(options: Option[]): void;
+}
+
+/**
+ * A select drawn by the app. A native <select> opens a GTK popup under
+ * WebKitGTK that ignores the app's theme, so this one draws its own menu.
+ * The menu is position: fixed, so boxed lists (overflow: hidden) don't clip it.
+ */
+export function dropdown(
+    label: string,
+    options: Option[],
+    value: string,
+    onChange: (value: string) => void,
+): Dropdown {
+    let items = options;
+    let current = value;
+    let watch: number | undefined;
+    const text = h("span.q-ellipsis", {});
+    const button = h(
+        "button.q-button.q-dropdown",
+        {
+            "aria-haspopup": "listbox",
+            "aria-expanded": "false",
+            "aria-label": label,
+            onclick: () => (menu.isConnected ? close() : open()),
+        },
+        text,
+        icon("chevron", 16),
+    );
+    const menu = h("div.q-menu.q-dropdown-menu", {
+        role: "listbox",
+        "aria-label": label,
+    });
+
+    function paint(): void {
+        const chosen = items.find((o) => o.value === current) ?? items[0];
+        if (chosen) current = chosen.value;
+        text.textContent = chosen?.label ?? "";
+    }
+
+    function open(): void {
+        menu.replaceChildren(
+            ...items.map((o) =>
+                h(
+                    "button.q-menu-item",
+                    {
+                        role: "option",
+                        "aria-selected": String(o.value === current),
+                        onclick: () => choose(o.value),
+                    },
+                    h("span.q-grow", {}, o.label),
+                    o.value === current ? icon("check", 16) : null,
+                ),
+            ),
+        );
+        document.body.append(menu);
+        const box = button.getBoundingClientRect();
+        menu.style.minWidth = `${box.width}px`;
+        menu.style.top = `${box.bottom + 4}px`;
+        menu.style.right = `${document.documentElement.clientWidth - box.right}px`;
+        // Flip above the button when the window is too short below it.
+        if (menu.getBoundingClientRect().bottom > window.innerHeight - 8)
+            menu.style.top = `${box.top - 4 - menu.offsetHeight}px`;
+        button.setAttribute("aria-expanded", "true");
+        (
+            menu.querySelector('[aria-selected="true"]') as HTMLElement | null
+        )?.focus();
+        document.addEventListener("pointerdown", onOutside, true);
+        document.addEventListener("keydown", onKey, true);
+        window.addEventListener("resize", close);
+        document.getElementById("scroller")?.addEventListener("scroll", close);
+        // A page re-render can replace the button; don't leave its menu floating.
+        watch = window.setInterval(() => {
+            if (!button.isConnected) close();
+        }, 500);
+    }
+
+    function close(): void {
+        if (!menu.isConnected) return;
+        menu.remove();
+        window.clearInterval(watch);
+        button.setAttribute("aria-expanded", "false");
+        document.removeEventListener("pointerdown", onOutside, true);
+        document.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("resize", close);
+        document
+            .getElementById("scroller")
+            ?.removeEventListener("scroll", close);
+    }
+
+    function choose(next: string): void {
+        close();
+        button.focus();
+        if (next === current) return;
+        current = next;
+        paint();
+        onChange(next);
+    }
+
+    function onOutside(event: Event): void {
+        const target = event.target as Node;
+        if (!menu.contains(target) && !button.contains(target)) close();
+    }
+
+    function onKey(event: KeyboardEvent): void {
+        const buttons = [
+            ...menu.querySelectorAll<HTMLButtonElement>(".q-menu-item"),
+        ];
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            button.focus();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            buttons[(at + step + buttons.length) % buttons.length]?.focus();
+        } else if (event.key === "Tab") {
+            close();
+        }
+    }
+
+    paint();
+    return {
+        element: button,
+        get value() {
+            return current;
+        },
+        set value(next: string) {
+            current = next;
+            paint();
+        },
+        setOptions(next: Option[]) {
+            items = next;
+            paint();
+        },
+    };
 }
