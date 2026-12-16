@@ -102,7 +102,7 @@ func (m *PhoneMount) Unmount() error {
 	}
 	if err != nil {
 		if lazyErr := lazyUnmount(m.Dir); lazyErr != nil {
-			return fmt.Errorf("filetransfer: unmount %s: %v; %w", m.Dir, err, lazyErr)
+			return fmt.Errorf("filetransfer: unmount %s: %w; %w", m.Dir, err, lazyErr)
 		}
 	}
 	if m.created {
