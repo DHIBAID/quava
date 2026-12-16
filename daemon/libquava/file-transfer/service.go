@@ -27,3 +27,19 @@ func NewService(dir string) (*Service, error) {
 		Directory: dir,
 	}, nil
 }
+
+// CheckWritable makes sure files can be created in the directory: creating
+// it can succeed, or it can already exist, without this user being allowed
+// to write into it.
+func (s *Service) CheckWritable() error {
+	probe, err := os.CreateTemp(s.Directory, ".quava-check-*")
+	if err != nil {
+		return fmt.Errorf("filetransfer: can't save files in %s: %w", s.Directory, err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	if err := os.Remove(name); err != nil {
+		return fmt.Errorf("filetransfer: can't remove files in %s: %w", s.Directory, err)
+	}
+	return nil
+}

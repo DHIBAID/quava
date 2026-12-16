@@ -29,9 +29,9 @@ const (
 const (
 	ProtocolName        = "quava-pairing"
 	SessionProtocolName = "quava-session"
-	// Version 2 introduced encrypted session frames; version 1 peers are
-	// rejected at the handshake instead of silently speaking plaintext.
-	ProtocolVersion = 2
+	// Version 3 introduced a new file transfer protocol
+	// that is not backwards compatible with version 2.
+	ProtocolVersion = 3
 
 	MessageTypePairRequest      = 0x01
 	MessageTypePairChallenge    = 0x02
@@ -111,10 +111,11 @@ const (
 
 	// FTOpen/FTOpenAck establish the file-transfer subsystem once per session
 	// (not once per file): FTOpenAck grants or denies with a reason, same shape
-	// as every other grant/deny ack here. Once open, only one file operation
-	// runs at a time; FTRead/FTReadAck and FTWrite/FTWriteAck carry one
-	// transfer's chunks, each carrying its own transfer ID so a reply always
-	// identifies which request it answers. FTFilePush/FTFilePushAck is only the
+	// as every other grant/deny ack here. Once open, only one push runs at a
+	// time; FTWrite/FTWriteAck carry its raw chunks, each with the push's
+	// transfer ID. FTRead/FTReadAck are not push chunks: they are a browse
+	// request (reading from an open handle, with its own transaction ID),
+	// like FTFileOp - see docs/protocol.md. FTFilePush/FTFilePushAck is only the
 	// unsolicited "incoming file, accept?" handshake - once accepted, the actual
 	// bytes travel over the same FTWrite path as any other write, so there is
 	// exactly one chunk-transfer implementation, not two.

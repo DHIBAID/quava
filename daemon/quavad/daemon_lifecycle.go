@@ -14,11 +14,11 @@ import (
 	clip "golang.design/x/clipboard"
 
 	"libquava/discovery"
+	quavaft "libquava/file-transfer"
 	"libquava/inputs"
 	"libquava/media"
 	lq "libquava/models"
 	"libquava/protocol"
-	quavaft "libquava/file-transfer"
 	"libquava/session"
 	"quavad/models"
 )
@@ -280,7 +280,7 @@ func (d *Daemon) runSession(ctx context.Context, identity lq.IdentityFile, peer 
 			}
 			return nil
 		})
-		
+
 		active.SetFTPushHandler(func(_ context.Context, req session.FTPushRequest) (session.FTIncomingFile, error) {
 			d.mu.Lock()
 			service := d.ftService
@@ -520,11 +520,15 @@ func (d *Daemon) setAutoAcceptFT(req models.Request, enc *json.Encoder, enabled 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	previous := d.store.AutoAcceptFT(req.PeerDeviceID)
 	if err := d.store.SetAutoAcceptFT(req.PeerDeviceID, enabled); err != nil {
 		_ = enc.Encode(models.Response{Error: err.Error()})
 		return
 	}
 	if err := d.store.Save(); err != nil {
+		// Pushes read it under d.mu, held throughout, so none saw the
+		// change that is now undone.
+		_ = d.store.SetAutoAcceptFT(req.PeerDeviceID, previous)
 		_ = enc.Encode(models.Response{Error: err.Error()})
 		return
 	}

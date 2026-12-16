@@ -23,7 +23,7 @@ func OpenOutgoing(path string) (*models.OutgoingFile, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("filetransfer: stat %s: %w", path, err)
 	}
-	
+
 	if !info.Mode().IsRegular() {
 		_ = file.Close()
 		return nil, fmt.Errorf("filetransfer: %s is not a regular file", path)
@@ -36,4 +36,3 @@ func OpenOutgoing(path string) (*models.OutgoingFile, error) {
 		MimeType: mime.TypeByExtension(filepath.Ext(path)),
 	}, nil
 }
-

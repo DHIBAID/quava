@@ -53,6 +53,7 @@ type Daemon struct {
 	transfers            *transferBook
 	browseMu             sync.Mutex
 	browse               map[string]*browseWatch // by peer device ID
+	mountGen             uint64                  // bumped under mu whenever PhoneMountDir changes
 	audioAutoMuted       bool                    // true while a phone call put the host's audio into a mute WE applied
 	audioWasMutedBefore  bool                    // the host's own mute state right before we auto-muted it
 }

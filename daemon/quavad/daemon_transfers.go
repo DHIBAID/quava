@@ -339,6 +339,9 @@ func (d *Daemon) setTransferDirectory(req models.Request, enc *json.Encoder) {
 		return
 	}
 	service, err := quavaft.NewService(d.store.FileTransferDir())
+	if err == nil {
+		err = service.CheckWritable()
+	}
 	if err != nil {
 		_ = d.store.SetFileTransferDir(previous)
 		_ = enc.Encode(models.Response{Error: err.Error()})
@@ -366,7 +369,13 @@ const browseCheckInterval = 2 * time.Second
 type browseWatch struct {
 	cancel context.CancelFunc
 	done   chan struct{}
-	mount  *quavaft.PhoneMount // owned by the watch goroutine; read under d.browseMu
+	mount  *quavaft.PhoneMount // read and written under d.browseMu
+	// mountGen is the d.mountGen the mount was placed under; once the mount
+	// folder setting moves on, the mount is moved after it.
+	mountGen uint64
+	// unmountMu lets one unmount of this watch's mount run at a time; a
+	// mount that fails to unmount stays recorded so it is tried again.
+	unmountMu sync.Mutex
 }
 
 // startBrowse begins watching a phone that has just connected.
@@ -381,7 +390,13 @@ func (d *Daemon) startBrowse(peerID, phoneName string, active *session.Session) 
 
 	go func() {
 		defer close(watch.done)
-		defer d.unmountPhone(watch)
+		defer func() {
+			// One more try if the first fails: nothing retries after this.
+			if d.unmountPhone(watch) != nil {
+				time.Sleep(time.Second)
+				_ = d.unmountPhone(watch)
+			}
+		}()
 
 		ticker := time.NewTicker(browseCheckInterval)
 		defer ticker.Stop()
@@ -390,13 +405,15 @@ func (d *Daemon) startBrowse(peerID, phoneName string, active *session.Session) 
 			status, ok := active.DeviceStatus()
 			sharing := ok && status.SharedFolders > 0
 
+			gen := d.currentMountGen() // before browseMu: d.mu is taken first elsewhere
 			d.browseMu.Lock()
 			mounted := watch.mount != nil
+			stale := mounted && watch.mountGen != gen
 			d.browseMu.Unlock()
 
 			switch {
 			case sharing && !mounted:
-				dir, err := d.browseDir(peerID, phoneName)
+				dir, gen, err := d.browseDir(peerID, phoneName)
 				var mount *quavaft.PhoneMount
 				if err == nil {
 					mount, err = quavaft.MountPhone(dir, phoneName, active)
@@ -411,10 +428,13 @@ func (d *Daemon) startBrowse(peerID, phoneName string, active *session.Session) 
 					lastErr = ""
 					d.browseMu.Lock()
 					watch.mount = mount
+					watch.mountGen = gen
 					d.browseMu.Unlock()
+					// If the mount folder setting moved while this mounted,
+					// the next tick finds the mount stale and moves it.
 				}
-			case !sharing && mounted:
-				d.unmountPhone(watch)
+			case !sharing && mounted, stale:
+				_ = d.unmountPhone(watch)
 			}
 
 			select {
@@ -431,15 +451,22 @@ func (d *Daemon) startBrowse(peerID, phoneName string, active *session.Session) 
 }
 
 // stopBrowse unmounts a phone that disconnected, waiting until it is done.
+// The watch stays registered until then, so a shutdown sweep running at the
+// same time still finds and waits for it.
 func (d *Daemon) stopBrowse(peerID string) {
 	d.browseMu.Lock()
 	watch := d.browse[peerID]
-	delete(d.browse, peerID)
 	d.browseMu.Unlock()
-	if watch != nil {
-		watch.cancel()
-		<-watch.done
+	if watch == nil {
+		return
 	}
+	watch.cancel()
+	<-watch.done
+	d.browseMu.Lock()
+	if d.browse[peerID] == watch {
+		delete(d.browse, peerID)
+	}
+	d.browseMu.Unlock()
 }
 
 // stopAllBrowse unmounts every phone; for shutdown.
@@ -455,20 +482,40 @@ func (d *Daemon) stopAllBrowse() {
 	}
 }
 
-func (d *Daemon) unmountPhone(watch *browseWatch) {
+// unmountPhone takes a watch's mount away. If that fails the mount stays
+// recorded, so the watch tries again on its next check.
+func (d *Daemon) unmountPhone(watch *browseWatch) error {
+	watch.unmountMu.Lock()
+	defer watch.unmountMu.Unlock()
 	d.browseMu.Lock()
 	mount := watch.mount
-	watch.mount = nil
 	d.browseMu.Unlock()
 	if mount == nil {
-		return
+		return nil
 	}
-	mount.Unmount()
+	if err := mount.Unmount(); err != nil {
+		log.Printf("file transfer: %v", err)
+		return err
+	}
+	d.browseMu.Lock()
+	if watch.mount == mount {
+		watch.mount = nil
+	}
+	d.browseMu.Unlock()
 	// ~/Phones only needs to exist while a phone is in it. A folder the user
 	// set up is left alone: they may not be able to make it again (/mnt).
 	if parent := filepath.Dir(mount.Dir); parent == config.DefaultPhoneMountDir() {
 		_ = os.Remove(parent) // fails, harmlessly, while another phone is there
 	}
+	return nil
+}
+
+// currentMountGen is the mount folder setting's generation. Don't call it
+// with d.browseMu held: the status reply takes d.mu, then d.browseMu.
+func (d *Daemon) currentMountGen() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mountGen
 }
 
 func (d *Daemon) phoneMountDir(enc *json.Encoder) {
@@ -509,6 +556,9 @@ func (d *Daemon) setPhoneMountDir(req models.Request, enc *json.Encoder) {
 		return
 	}
 	current := d.store.PhoneMountDir()
+	if current != previous {
+		d.mountGen++
+	}
 	d.mu.Unlock()
 
 	if current != previous {
@@ -519,23 +569,27 @@ func (d *Daemon) setPhoneMountDir(req models.Request, enc *json.Encoder) {
 			watches = append(watches, watch)
 		}
 		d.browseMu.Unlock()
-		// Each watch remounts on its next check, at the new place.
+		// Each watch remounts on its next check, at the new place. One
+		// that fails to unmount now, or that finishes a mount at the old
+		// place after this, sees its mount is stale and moves it then.
 		for _, watch := range watches {
-			d.unmountPhone(watch)
+			_ = d.unmountPhone(watch)
 		}
 	}
 	_ = enc.Encode(models.Response{Directory: current})
 }
 
 // browseDir picks the mount folder, adding part of the device ID when two
-// paired phones share a name.
-func (d *Daemon) browseDir(peerID, phoneName string) (string, error) {
+// paired phones share a name, and returns the mount folder setting's
+// generation it was picked under.
+func (d *Daemon) browseDir(peerID, phoneName string) (string, uint64, error) {
 	d.mu.Lock()
 	parent := d.store.PhoneMountDir()
+	gen := d.mountGen
 	d.mu.Unlock()
 	dir, err := quavaft.MountDir(parent, phoneName)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	d.browseMu.Lock()
 	defer d.browseMu.Unlock()
@@ -545,10 +599,11 @@ func (d *Daemon) browseDir(peerID, phoneName string) (string, error) {
 			if len(suffix) > 6 {
 				suffix = suffix[:6]
 			}
-			return quavaft.MountDir(parent, phoneName+" "+suffix)
+			dir, err := quavaft.MountDir(parent, phoneName+" "+suffix)
+			return dir, gen, err
 		}
 	}
-	return dir, nil
+	return dir, gen, nil
 }
 
 // mountPath is where a phone is mounted right now, or "".
@@ -635,11 +690,15 @@ func (d *Daemon) setBrowseAllowed(req models.Request, enc *json.Encoder, enabled
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	previous := d.store.BrowseAllowed(req.PeerDeviceID)
 	if err := d.store.SetBrowseAllowed(req.PeerDeviceID, enabled); err != nil {
 		_ = enc.Encode(models.Response{Error: err.Error()})
 		return
 	}
 	if err := d.store.Save(); err != nil {
+		// Requests read it under d.mu, held throughout, so none saw the
+		// change that is now undone.
+		_ = d.store.SetBrowseAllowed(req.PeerDeviceID, previous)
 		_ = enc.Encode(models.Response{Error: err.Error()})
 		return
 	}

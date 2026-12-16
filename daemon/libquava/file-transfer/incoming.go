@@ -6,7 +6,6 @@ import (
 	"libquava/models"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 func (s *Service) OpenIncoming(filename string, size int64) (*models.IncomingFile, error) {
@@ -19,41 +18,32 @@ func (s *Service) OpenIncoming(filename string, size int64) (*models.IncomingFil
 		return nil, errors.New("filetransfer: invalid filename")
 	}
 
-	finalPath, err := s.dedupedPath(base)
+	finalPath, index, err := s.dedupedPath(base)
 	if err != nil {
 		return nil, err
 	}
 
-	temp, err := os.OpenFile(finalPath+".part", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// The staging file gets a unique hidden name of its own, created
+	// exclusively, so it never shares a name with a final file or with
+	// another transfer's staging file, in this session or another. Picking
+	// the final name only predicts it: Finalize publishes without replacing
+	// and moves on to the next free name if this one was taken meanwhile.
+	temp, err := os.CreateTemp(s.Directory, ".quava-*.part")
 	if err != nil {
 		return nil, fmt.Errorf("filetransfer: create %s: %w", finalPath, err)
 	}
 
-	return &models.IncomingFile{Temp: temp, TempPath: finalPath + ".part", FinalPath: finalPath, Size: size}, nil
+	return &models.IncomingFile{Temp: temp, TempPath: temp.Name(), FinalPath: finalPath, Size: size, Name: base, Index: index}, nil
 }
 
-func (s *Service) dedupedPath(base string) (string, error) {
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-
+func (s *Service) dedupedPath(base string) (string, int, error) {
 	for i := 0; ; i++ {
-		candidate := base
-		if i > 0 {
-			candidate = fmt.Sprintf("%s (%d)%s", stem, i, ext)
-		}
-		path := filepath.Join(s.Directory, candidate)
-
+		path := filepath.Join(s.Directory, models.DedupedName(base, i))
 		if _, err := os.Lstat(path); err == nil {
 			continue
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("filetransfer: stat %s: %w", path, err)
+			return "", 0, fmt.Errorf("filetransfer: stat %s: %w", path, err)
 		}
-		if _, err := os.Lstat(path + ".part"); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("filetransfer: stat %s: %w", path+".part", err)
-		}
-
-		return path, nil
+		return path, i, nil
 	}
 }

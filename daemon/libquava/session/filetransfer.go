@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -80,12 +81,14 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 
 	outgoing, err := filetransfer.OpenOutgoing(path)
 	if err != nil {
+		s.ftFailedEarly(path, err)
 		return err
 	}
 	defer func() { _ = outgoing.Close() }()
 
 	transferID, err := crypto.GenerateTransactionID()
 	if err != nil {
+		s.ftFailedEarly(path, err)
 		return err
 	}
 
@@ -105,21 +108,34 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 	}
 
 	s.ftMu.Lock()
-	busy := s.ftIncoming != nil || s.ftOutgoing
-	if !busy {
+	closed := s.ftClosed
+	busy := s.ftBusyLocked()
+	if !busy && !closed {
 		s.ftOutgoing = true
 		s.ftCurrent = transfer
 	}
 	s.ftMu.Unlock()
+	if closed {
+		err := errors.New("session: closed")
+		s.ftFailedEarly(path, err)
+		return err
+	}
 	if busy {
 		return ErrFileTransferBusy
 	}
 	s.emitFT(transfer)
+	// peerMayHold is set once the peer may have accepted the push: from then
+	// on a failure here can leave it holding a partial file, so the bracket
+	// is reset before another push may claim it.
+	peerMayHold := false
 	defer func() {
+		err = s.ftFinish(transfer, err)
+		if err != nil && peerMayHold {
+			s.resetPeerBracket(strings.TrimPrefix(err.Error(), "session: "))
+		}
 		s.ftMu.Lock()
 		s.ftOutgoing = false
 		s.ftMu.Unlock()
-		err = s.ftFinish(transfer, err)
 	}()
 
 	if err := s.ensureFileTransferOpen(ctx); err != nil {
@@ -131,6 +147,7 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 		pushPayload[2] = outgoing.MimeType
 	}
 
+	peerMayHold = true
 	response, err := s.ftRequest(ctx, protocol.NewMessage(protocol.MessageFTFilePush, transferID, pushPayload))
 	if err != nil {
 		return err
@@ -139,6 +156,7 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 		return errors.New("session: invalid file-push acknowledgement")
 	}
 	if accepted, _ := response.Payload[0].(bool); !accepted {
+		peerMayHold = false // an explicit refusal: the peer holds nothing
 		return errors.New("session: " + ackReason(response, "peer declined the file push"))
 	}
 
@@ -191,6 +209,7 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 	}
 
 	buf := make([]byte, protocol.SSHDataChunkSize)
+	var sent int64
 	for {
 		if s.ftIsPaused(transfer) {
 			// Let what is in flight land, so progress shows where it stopped.
@@ -208,6 +227,10 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 		}
 		n, readErr := outgoing.Read(buf)
 		if n > 0 {
+			if sent+int64(n) > outgoing.Size {
+				return errors.New("session: the file grew while it was being sent")
+			}
+			sent += int64(n)
 			chunk := append([]byte(nil), buf[:n]...)
 			if err := s.writeFTMessage(ctx, protocol.NewMessage(protocol.MessageFTWrite, transferID, map[uint64]any{0: chunk})); err != nil {
 				return err
@@ -216,10 +239,62 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
+				if sent != outgoing.Size {
+					// The receiver still waits for the rest; the deferred
+					// bracket reset tells it to give up the partial file.
+					return errors.New("session: the file shrank while it was being sent")
+				}
 				return drain()
 			}
 			return readErr
 		}
+	}
+}
+
+// ftBusyLocked reports whether the single transfer slot is taken: by a push
+// either way, by an incoming push still opening its destination, or by a
+// bracket still being closed. Call with ftMu held.
+func (s *Session) ftBusyLocked() bool {
+	return s.ftIncoming != nil || s.ftOutgoing || s.ftPending != nil || s.ftClosing
+}
+
+// ftFailedEarly reports a push that failed before it was tracked (its file
+// could not be opened, say), so it still shows up as a failed transfer.
+func (s *Session) ftFailedEarly(path string, err error) {
+	if s.ftObserver == nil {
+		return
+	}
+	id, idErr := crypto.GenerateTransactionID()
+	if idErr != nil {
+		return
+	}
+	s.ftObserver(FTEvent{
+		ID:        hex.EncodeToString(id),
+		Direction: models.FileTransferSend,
+		Name:      filepath.Base(path),
+		Path:      path,
+		State:     models.FileTransferFailed,
+		Err:       strings.TrimPrefix(err.Error(), "session: "),
+	})
+}
+
+// resetPeerBracket closes the file-transfer bracket after a push failed
+// once the peer may have accepted it, so the peer drops its partial file
+// instead of refusing the next push as busy. It runs on its own bounded
+// context - the push's own is usually what was cancelled - and gives up
+// early if the session closes.
+func (s *Session) resetPeerBracket(reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), protocol.FTRequestTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.Done():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if err := s.CloseFileTransfer(ctx, reason); err != nil {
+		log.Printf("session: reset file-transfer bracket: %v", err)
 	}
 }
 
@@ -228,7 +303,12 @@ func (s *Session) PushFile(ctx context.Context, path string) (err error) {
 // so the caller knows it is safe to open a new bracket afterwards rather
 // than racing a still-cleaning-up peer. It is a no-op if nothing is open.
 func (s *Session) CloseFileTransfer(ctx context.Context, reason string) error {
-	transactionID, incoming, matched := s.detachFileTransfer()
+	s.ftMu.Lock()
+	transactionID, incoming, matched := s.detachFileTransferLocked()
+	if matched {
+		s.ftClosing = true
+	}
+	s.ftMu.Unlock()
 	if incoming != nil {
 		incoming.Abort()
 	}
@@ -236,6 +316,11 @@ func (s *Session) CloseFileTransfer(ctx context.Context, reason string) error {
 	if !matched {
 		return nil
 	}
+	defer func() {
+		s.ftMu.Lock()
+		s.ftClosing = false
+		s.ftMu.Unlock()
+	}()
 
 	response, err := s.ftRequest(ctx, protocol.NewMessage(protocol.MessageFTClose, transactionID, map[uint64]any{0: reason}))
 	if err != nil {
@@ -275,9 +360,15 @@ func (s *Session) ensureFileTransferOpen(ctx context.Context) error {
 	}
 
 	s.ftMu.Lock()
-	s.ftOpen = true
-	s.ftTransactionID = append([]byte(nil), transactionID...)
+	closed := s.ftClosed
+	if !closed {
+		s.ftOpen = true
+		s.ftTransactionID = append([]byte(nil), transactionID...)
+	}
 	s.ftMu.Unlock()
+	if closed {
+		return errors.New("session: closed")
+	}
 	return nil
 }
 
@@ -349,9 +440,15 @@ func (s *Session) handleFTOpen(ctx context.Context, msg protocol.Message) error 
 	}
 
 	s.ftMu.Lock()
-	s.ftOpen = true
-	s.ftTransactionID = append([]byte(nil), msg.TransactionID...)
+	closed := s.ftClosed
+	if !closed {
+		s.ftOpen = true
+		s.ftTransactionID = append([]byte(nil), msg.TransactionID...)
+	}
 	s.ftMu.Unlock()
+	if closed {
+		return s.ackFTOpen(ctx, msg.TransactionID, false, "the session is closing")
+	}
 
 	return s.ackFTOpen(ctx, msg.TransactionID, true, "")
 }
@@ -376,9 +473,22 @@ func (s *Session) handleFTFilePush(ctx context.Context, msg protocol.Message) er
 	mimeType, _ := protocol.PayloadString(msg.Payload, 2)                             // optional
 	directory, _ := protocol.PayloadString(msg.Payload, protocol.FTFilePushDirectory) // optional
 
+	if len(msg.TransactionID) == 0 {
+		return s.ackFTFilePush(ctx, msg.TransactionID, false, "invalid request")
+	}
+	if s.ftPushHandler == nil {
+		return s.ackFTFilePush(ctx, msg.TransactionID, false, "file transfer is unavailable")
+	}
+
+	// Reserve the slot before opening the destination, so a desktop send
+	// starting meanwhile sees it taken instead of both claiming it.
+	reservation := append([]byte(nil), msg.TransactionID...)
 	s.ftMu.Lock()
-	open := s.ftOpen
-	busy := s.ftIncoming != nil || s.ftOutgoing
+	open := s.ftOpen && !s.ftClosed
+	busy := s.ftBusyLocked()
+	if open && !busy {
+		s.ftPending = reservation
+	}
 	s.ftMu.Unlock()
 	if !open {
 		return s.ackFTFilePush(ctx, msg.TransactionID, false, "file transfer is not open")
@@ -386,13 +496,17 @@ func (s *Session) handleFTFilePush(ctx context.Context, msg protocol.Message) er
 	if busy {
 		return s.ackFTFilePush(ctx, msg.TransactionID, false, "a transfer is already in progress")
 	}
-
-	if s.ftPushHandler == nil {
-		return s.ackFTFilePush(ctx, msg.TransactionID, false, "file transfer is unavailable")
+	release := func() {
+		s.ftMu.Lock()
+		if hmac.Equal(s.ftPending, reservation) {
+			s.ftPending = nil
+		}
+		s.ftMu.Unlock()
 	}
 
 	dest, err := s.ftPushHandler(ctx, FTPushRequest{Filename: filename, Size: int64(size), MimeType: mimeType, Directory: directory})
 	if err != nil {
+		release()
 		return s.ackFTFilePush(ctx, msg.TransactionID, false, err.Error())
 	}
 
@@ -410,13 +524,28 @@ func (s *Session) handleFTFilePush(ctx context.Context, msg protocol.Message) er
 		transfer.event.Path = named.Destination()
 	}
 
+	// The reservation is gone if the bracket was closed or the session
+	// ended while the destination was being opened: discard it.
+	s.ftMu.Lock()
+	owned := !s.ftClosed && hmac.Equal(s.ftPending, reservation)
+	s.ftMu.Unlock()
+	if !owned {
+		dest.Abort()
+		return s.ackFTFilePush(ctx, msg.TransactionID, false, "file transfer was closed")
+	}
+
 	// An empty file is complete the moment it is accepted: no FTWrite will
 	// ever arrive to finalize it, so do that here instead of leaving a .part
 	// file behind and the subsystem marked busy for the rest of the session.
 	if dest.Done() {
-		if err := dest.Finalize(); err != nil {
+		err := dest.Finalize()
+		release()
+		if err != nil {
 			dest.Abort()
 			return s.ackFTFilePush(ctx, msg.TransactionID, false, err.Error())
+		}
+		if named, ok := dest.(interface{ Destination() string }); ok {
+			transfer.event.Path = named.Destination()
 		}
 		s.emitFT(transfer)
 		_ = s.ftFinish(transfer, nil)
@@ -424,10 +553,25 @@ func (s *Session) handleFTFilePush(ctx context.Context, msg protocol.Message) er
 	}
 
 	s.ftMu.Lock()
-	s.ftIncoming = dest
-	s.ftIncomingID = append([]byte(nil), msg.TransactionID...)
-	s.ftCurrent = transfer
+	owned = !s.ftClosed && hmac.Equal(s.ftPending, reservation)
+	if owned {
+		s.ftPending = nil
+		s.ftIncoming = dest
+		s.ftIncomingID = reservation
+		s.ftCurrent = transfer
+		// A pause that overtook this push on the reader applies now.
+		if hmac.Equal(s.ftEarlyPause, reservation) && s.ftEarlyPaused {
+			transfer.event.Paused = true
+			transfer.event.PausedBy = models.FileTransferPausedPeer
+			transfer.resume = make(chan struct{})
+		}
+		s.ftEarlyPause = nil
+	}
 	s.ftMu.Unlock()
+	if !owned {
+		dest.Abort()
+		return s.ackFTFilePush(ctx, msg.TransactionID, false, "file transfer was closed")
+	}
 	s.emitFT(transfer)
 
 	return s.ackFTFilePush(ctx, msg.TransactionID, true, "")
@@ -444,7 +588,8 @@ func (s *Session) ackFTFilePush(ctx context.Context, transactionID []byte, accep
 func (s *Session) handleFTWrite(ctx context.Context, msg protocol.Message) error {
 	chunk, err := protocol.PayloadBytes(msg.Payload, 0)
 	if err != nil {
-		return err
+		// Still answered, so the sender's ack count stays in step.
+		return s.ackFTWrite(ctx, msg.TransactionID, false, "invalid chunk")
 	}
 
 	s.ftMu.Lock()
@@ -479,6 +624,10 @@ func (s *Session) handleFTWrite(ctx context.Context, msg protocol.Message) error
 		s.ftMu.Lock()
 		s.ftIncoming = nil
 		s.ftIncomingID = nil
+		if named, ok := dest.(interface{ Destination() string }); ok && transfer != nil {
+			// Publishing may have picked another free name.
+			transfer.event.Path = named.Destination()
+		}
 		s.ftMu.Unlock()
 		if transfer != nil {
 			_ = s.ftFinish(transfer, nil)
@@ -519,7 +668,14 @@ func (s *Session) handleFTClose(ctx context.Context, msg protocol.Message) {
 func (s *Session) detachFileTransfer() (transactionID []byte, incoming FTIncomingFile, matched bool) {
 	s.ftMu.Lock()
 	defer s.ftMu.Unlock()
+	return s.detachFileTransferLocked()
+}
 
+// detachFileTransferLocked is detachFileTransfer with ftMu already held. It
+// also drops the reservation of an incoming push still opening its
+// destination, so that push discards it rather than installing it.
+func (s *Session) detachFileTransferLocked() (transactionID []byte, incoming FTIncomingFile, matched bool) {
+	s.ftPending = nil
 	matched = s.ftOpen
 	if matched {
 		transactionID = s.ftTransactionID
@@ -614,6 +770,9 @@ type ftTransfer struct {
 	cancelled string
 	// failed is set when the peer ended the transfer because its side broke.
 	failed string
+	// pauseGen counts pause state changes, so a rolled-back local control
+	// can tell whether the peer changed the state meanwhile.
+	pauseGen uint64
 }
 
 // SetFTObserver installs the callback told about every transfer's progress.
@@ -779,6 +938,7 @@ func (s *Session) setFTPaused(transfer *ftTransfer, paused bool, by string) bool
 		return false
 	}
 	transfer.event.Paused = paused
+	transfer.pauseGen++
 	if paused {
 		transfer.event.PausedBy = by
 		transfer.resume = make(chan struct{})
@@ -800,11 +960,31 @@ func (s *Session) PauseFileTransfer(ctx context.Context, id string, paused bool)
 	if transfer == nil {
 		return errors.New("session: no such transfer in progress")
 	}
+	s.ftControlMu.Lock()
+	defer s.ftControlMu.Unlock()
+
+	s.ftMu.Lock()
+	previousBy := transfer.event.PausedBy
+	gen := transfer.pauseGen + 1 // what this change makes it
+	s.ftMu.Unlock()
 	if !s.setFTPaused(transfer, paused, models.FileTransferPausedLocal) {
 		return nil
 	}
 	s.emitFT(transfer)
-	return s.writeFTMessage(ctx, protocol.NewMessage(protocol.MessageFTPause, transfer.id, map[uint64]any{0: paused}))
+	if err := s.writeFTMessage(ctx, protocol.NewMessage(protocol.MessageFTPause, transfer.id, map[uint64]any{0: paused})); err != nil {
+		// The peer never heard it: put the state back, so it still matches
+		// the peer's and a retry sends again instead of seeing no change.
+		// A pause or resume from the peer meanwhile already set the state
+		// both sides agree on, so that is left alone.
+		s.ftMu.Lock()
+		unchanged := transfer.pauseGen == gen
+		s.ftMu.Unlock()
+		if unchanged && s.setFTPaused(transfer, !paused, previousBy) {
+			s.emitFT(transfer)
+		}
+		return err
+	}
+	return nil
 }
 
 // CancelFileTransfer stops the transfer with the given hex ID. There is no
@@ -835,6 +1015,12 @@ func (s *Session) handleFTPause(msg protocol.Message) {
 	}
 	transfer := s.currentFT(msg.TransactionID)
 	if transfer == nil {
+		// It can overtake the FTFilePush it belongs to, still queued for
+		// the worker: keep it for when that push is installed.
+		s.ftMu.Lock()
+		s.ftEarlyPause = append([]byte(nil), msg.TransactionID...)
+		s.ftEarlyPaused = paused
+		s.ftMu.Unlock()
 		return
 	}
 	if s.setFTPaused(transfer, paused, models.FileTransferPausedPeer) {
@@ -921,7 +1107,12 @@ func (s *Session) BrowseRead(ctx context.Context, handle uint64, offset int64, l
 	if err != nil {
 		return nil, err
 	}
-	data, _ := ack.Payload[protocol.BrowseAckData].([]byte)
+	// An empty byte string is the end of the file; no bytes at all, or more
+	// than were asked for, is a broken reply, not a short read.
+	data, ok := ack.Payload[protocol.BrowseAckData].([]byte)
+	if !ok || len(data) > length {
+		return nil, errors.New("browse: invalid read reply")
+	}
 	return data, nil
 }
 
@@ -936,8 +1127,8 @@ func (s *Session) BrowseWrite(ctx context.Context, handle uint64, offset int64, 
 		return 0, err
 	}
 	written, err := protocol.PayloadUint(ack.Payload, protocol.BrowseAckResult)
-	if err != nil {
-		return len(data), nil
+	if err != nil || written > uint64(len(data)) {
+		return 0, errors.New("browse: invalid write reply")
 	}
 	return int(written), nil
 }
@@ -1129,6 +1320,17 @@ func (s *Session) replyBrowse(ctx context.Context, msg protocol.Message, reply B
 		payload[protocol.BrowseAckResult] = encodeBrowseEntry(*reply.Entry)
 	}
 	ack := protocol.NewMessage(protocol.MessageFTFileOpAck, msg.TransactionID, payload)
+	if reply.Err == nil {
+		// A listing too big for one frame would be refused by the writer
+		// and leave the phone waiting; answer with a small error instead.
+		if encoded, err := protocol.EncodeMessage(ack); err == nil && len(encoded) > int(protocol.DefaultMaxFrameSize) {
+			ack = protocol.NewMessage(protocol.MessageFTFileOpAck, msg.TransactionID, map[uint64]any{
+				protocol.BrowseAckOK:     false,
+				protocol.BrowseAckCode:   models.BrowseErrIO,
+				protocol.BrowseAckReason: "this folder has too many items to list",
+			})
+		}
+	}
 	if err := s.writeFTMessage(ctx, ack); err != nil {
 		log.Printf("session: answer browse request: %v", err)
 	}

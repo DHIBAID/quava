@@ -248,13 +248,13 @@ func (n *browseNode) Rename(ctx context.Context, name string, newParent fs.Inode
 	if flags&renameExchange != 0 {
 		return syscall.ENOTSUP
 	}
-	to := target.childPath(newName)
+	// The protocol's rename always replaces, and checking the target first
+	// would race the phone creating it. EINVAL is how rename(2) says the
+	// filesystem doesn't support a flag; callers like mv then fall back.
 	if flags&renameNoReplace != 0 {
-		if _, err := n.pfs.client.BrowseStat(ctx, to); err == nil {
-			return syscall.EEXIST
-		}
+		return syscall.EINVAL
 	}
-	return browseErrno(n.pfs.client.BrowseRename(ctx, n.childPath(name), to))
+	return browseErrno(n.pfs.client.BrowseRename(ctx, n.childPath(name), target.childPath(newName)))
 }
 
 // file is one open handle on the phone.

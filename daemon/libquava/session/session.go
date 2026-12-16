@@ -72,10 +72,26 @@ type Session struct {
 	ftOpenHandler   func(context.Context, FTOpenRequest) error
 	ftPushHandler   func(context.Context, FTPushRequest) (FTIncomingFile, error)
 	ftCurrent       *ftTransfer // the one transfer in flight, either direction
-	ftObserver      func(FTEvent)
-	browseHandler   func(context.Context, BrowseRequest) BrowseReply
-	browseSemInit   sync.Once
-	browseSem       chan struct{}
+	// ftPending reserves the transfer slot for an incoming push whose
+	// destination is being opened; detaching the bracket clears it, which
+	// tells the handler its destination must be discarded.
+	ftPending []byte
+	// ftClosing is set while CloseFileTransfer waits for the peer's
+	// FTCloseAck; no new push claims the bracket until that is over.
+	ftClosing bool
+	// ftClosed is set by Close: nothing installs file-transfer state after it.
+	ftClosed bool
+	// ftEarlyPause keeps an FTPause that arrived for a push not yet
+	// installed (it can overtake the queued FTFilePush), to apply on install.
+	ftEarlyPause  []byte
+	ftEarlyPaused bool
+	// ftControlMu serialises local pause/resume, so each control's write and
+	// its rollback see the state the previous one left.
+	ftControlMu   sync.Mutex
+	ftObserver    func(FTEvent)
+	browseHandler func(context.Context, BrowseRequest) BrowseReply
+	browseSemInit sync.Once
+	browseSem     chan struct{}
 
 	doneInit  sync.Once
 	doneClose sync.Once
@@ -685,11 +701,24 @@ func (s *Session) Close() error {
 		_ = tunnel.Close()
 	}
 
+	// Mark the session closed first, so a push handler still opening its
+	// destination discards it instead of installing it after this cleanup.
+	s.ftMu.Lock()
+	s.ftClosed = true
+	outgoing := s.ftCurrent
+	if outgoing != nil && outgoing.cancel != nil && outgoing.cancelled == "" && outgoing.failed == "" {
+		outgoing.failed = "disconnected"
+	}
+	s.ftMu.Unlock()
 	if _, incoming, matched := s.detachFileTransfer(); matched && incoming != nil {
 		incoming.Abort()
 	}
-	// An outgoing push fails on its own once the connection is gone.
 	s.ftEndIncoming(models.FileTransferFailed, "disconnected")
+	// A push paused with nothing in flight would otherwise wait forever for
+	// a resume; cancelling it lets PushFile release its file and report.
+	if outgoing != nil && outgoing.cancel != nil {
+		outgoing.cancel()
+	}
 
 	return s.conn.Close()
 }

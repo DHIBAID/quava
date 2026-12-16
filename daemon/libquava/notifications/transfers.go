@@ -215,6 +215,11 @@ func (n *TransferNotifier) watch(signals <-chan *dbus.Signal) {
 		shown, found := n.byLinux[id]
 		if found && signal.Name == "org.freedesktop.Notifications.NotificationClosed" {
 			delete(n.byLinux, id)
+			// The closed ID can't be replaced any more: the next update
+			// shows a new notification, unless a newer one took over.
+			if n.byID[shown.transferID] == id {
+				delete(n.byID, shown.transferID)
+			}
 		}
 		n.mu.Unlock()
 		if !found || signal.Name != "org.freedesktop.Notifications.ActionInvoked" || len(signal.Body) < 2 {
@@ -224,8 +229,11 @@ func (n *TransferNotifier) watch(signals <-chan *dbus.Signal) {
 		switch name {
 		case "default", transferActionOpen:
 			if shown.path != "" {
-				if err := exec.Command("xdg-open", shown.path).Start(); err != nil {
+				cmd := exec.Command("xdg-open", shown.path)
+				if err := cmd.Start(); err != nil {
 					log.Printf("notifications: open %s: %v", shown.path, err)
+				} else {
+					go func() { _ = cmd.Wait() }() // reap it
 				}
 			}
 		case TransferActionPause, TransferActionResume, TransferActionCancel:

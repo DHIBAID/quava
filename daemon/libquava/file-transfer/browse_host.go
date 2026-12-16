@@ -99,16 +99,26 @@ func HostDelete(path string, recursive bool) error {
 	if err != nil {
 		return err
 	}
-	if path == "/" {
-		return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole filesystem"}
+	link, err := os.Lstat(path)
+	if err != nil {
+		return hostError(err)
 	}
-	if home, _ := os.UserHomeDir(); path == home {
-		return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole home folder"}
+	// A link as the last component is removed itself, never what it points
+	// to. Anything else is compared by identity, not by name: through a
+	// linked ancestor the home folder or / has other names too.
+	if link.Mode()&fs.ModeSymlink == 0 {
+		if info, err := os.Stat(path); err == nil {
+			if root, err := os.Stat("/"); err == nil && os.SameFile(info, root) {
+				return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole filesystem"}
+			}
+			if home, err := os.UserHomeDir(); err == nil {
+				if homeInfo, err := os.Stat(home); err == nil && os.SameFile(info, homeInfo) {
+					return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole home folder"}
+				}
+			}
+		}
 	}
 	if recursive {
-		if _, err := os.Lstat(path); err != nil {
-			return hostError(err)
-		}
 		return hostError(os.RemoveAll(path))
 	}
 	return hostError(os.Remove(path))
@@ -126,10 +136,14 @@ func HostRename(path, target string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(target); err == nil {
-		return &models.BrowseError{Code: models.BrowseErrExists, Reason: filepath.Base(target) + " already exists"}
+	// Atomic, so a file created at target meanwhile is not replaced either.
+	if err := models.RenameNoReplace(path, target); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return &models.BrowseError{Code: models.BrowseErrExists, Reason: filepath.Base(target) + " already exists"}
+		}
+		return hostError(err)
 	}
-	return hostError(os.Rename(path, target))
+	return nil
 }
 
 // HostFile checks that a path is a regular file, for sending to the phone.
@@ -148,6 +162,14 @@ func HostFile(path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", &models.BrowseError{Code: models.BrowseErrUnsupported, Reason: "not a regular file"}
 	}
+	// Stat passes a file this user can't read; opening it doesn't, and the
+	// phone should hear that now rather than wait for a download that
+	// never starts.
+	file, err := os.Open(path)
+	if err != nil {
+		return "", hostError(err)
+	}
+	_ = file.Close()
 	return path, nil
 }
 

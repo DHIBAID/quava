@@ -1,8 +1,10 @@
 package filetransfer
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -20,6 +22,9 @@ import (
 type PhoneMount struct {
 	Dir    string
 	server *fuse.Server
+	// created is set when Quava made Dir, so only then is it removed again;
+	// a folder the user made stays.
+	created bool
 }
 
 // MountDir is where a phone with this name is mounted inside parent (by
@@ -55,6 +60,8 @@ func ownHint(dir string) string {
 // files of the user's own is refused rather than hidden under the mount.
 func MountPhone(dir, phoneName string, client BrowseClient) (*PhoneMount, error) {
 	clearStaleMount(dir)
+	_, statErr := os.Lstat(dir)
+	created := errors.Is(statErr, iofs.ErrNotExist)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("filetransfer: create %s: %w", dir, err)
 	}
@@ -84,31 +91,44 @@ func MountPhone(dir, phoneName string, client BrowseClient) (*PhoneMount, error)
 		},
 	})
 	if err != nil {
-		_ = os.Remove(dir)
+		if created {
+			_ = os.Remove(dir)
+		}
 		return nil, fmt.Errorf("filetransfer: mount %s: %w", dir, err)
 	}
 	log.Printf("filetransfer: mounted %s at %s", phoneName, dir)
-	return &PhoneMount{Dir: dir, server: server}, nil
+	return &PhoneMount{Dir: dir, server: server, created: created}, nil
 }
 
+// unmountTimeout bounds each way of unmounting: the normal one, then each
+// lazy fallback.
+const unmountTimeout = 5 * time.Second
+
 // Unmount takes the folder away. If something still has a file open in it,
-// it is detached lazily, the way a pulled USB stick would be.
-func (m *PhoneMount) Unmount() {
+// it is detached lazily, the way a pulled USB stick would be. An error means
+// the folder is still mounted, and Unmount can be tried again.
+func (m *PhoneMount) Unmount() error {
 	if m == nil {
-		return
+		return nil
 	}
 	done := make(chan error, 1)
 	go func() { done <- m.server.Unmount() }()
+	var err error
 	select {
-	case err := <-done:
-		if err != nil {
-			lazyUnmount(m.Dir)
-		}
-	case <-time.After(5 * time.Second):
-		lazyUnmount(m.Dir)
+	case err = <-done:
+	case <-time.After(unmountTimeout):
+		err = errors.New("timed out")
 	}
-	_ = os.Remove(m.Dir)
+	if err != nil {
+		if lazyErr := lazyUnmount(m.Dir); lazyErr != nil {
+			return fmt.Errorf("filetransfer: unmount %s: %v; %w", m.Dir, err, lazyErr)
+		}
+	}
+	if m.created {
+		_ = os.Remove(m.Dir)
+	}
 	log.Printf("filetransfer: unmounted %s", m.Dir)
+	return nil
 }
 
 // clearStaleMount unmounts dir if a previous daemon left it mounted: stat on a
@@ -116,15 +136,24 @@ func (m *PhoneMount) Unmount() {
 func clearStaleMount(dir string) {
 	if _, err := os.Stat(dir); err != nil && errors.Is(err, syscall.ENOTCONN) {
 		log.Printf("filetransfer: clearing a stale mount at %s", dir)
-		lazyUnmount(dir)
+		if err := lazyUnmount(dir); err != nil {
+			log.Printf("filetransfer: %v", err)
+		}
 	}
 }
 
-func lazyUnmount(dir string) {
+// lazyUnmount detaches dir with fusermount, each attempt bounded so a stuck
+// helper can't hang the caller.
+func lazyUnmount(dir string) error {
+	var errs []error
 	for _, tool := range []string{"fusermount3", "fusermount"} {
-		if err := exec.Command(tool, "-uz", dir).Run(); err == nil {
-			return
+		ctx, cancel := context.WithTimeout(context.Background(), unmountTimeout)
+		err := exec.CommandContext(ctx, tool, "-uz", dir).Run()
+		cancel()
+		if err == nil {
+			return nil
 		}
+		errs = append(errs, fmt.Errorf("%s: %w", tool, err))
 	}
-	log.Printf("filetransfer: could not unmount %s", dir)
+	return fmt.Errorf("could not unmount %s: %w", dir, errors.Join(errs...))
 }
