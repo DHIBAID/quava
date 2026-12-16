@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -19,8 +20,14 @@ var icon []byte
 //go:embed res/io.quava.Desktop.svg
 var iconSVG []byte
 
+// FilesDroppedEvent carries the paths of files dropped on the Files page,
+// which sends them to a phone. The webview alone only sees file contents,
+// not paths, so the drop is taken natively and forwarded.
+const FilesDroppedEvent = "files-dropped"
+
 func init() {
 	application.RegisterEvent[string](ThemeEvent)
+	application.RegisterEvent[[]string](FilesDroppedEvent)
 }
 
 func main() {
@@ -68,6 +75,14 @@ func main() {
 		MinHeight:        470,
 		BackgroundColour: application.NewRGB(26, 25, 21),
 		URL:              "/",
+		// Only elements marked data-file-drop-target take drops: the Files page.
+		EnableFileDrop: true,
+	})
+
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		if files := event.Context().DroppedFiles(); len(files) > 0 {
+			app.Event.Emit(FilesDroppedEvent, files)
+		}
 	})
 
 	if err := app.Run(); err != nil {

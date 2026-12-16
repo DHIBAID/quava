@@ -1,8 +1,9 @@
 // Settings, grouped by feature: connection, notifications, clipboard, remote
-// input, SSH, find my phone and the device itself. Most options belong to one
-// phone and come with the shared device list; notification filters apply to
-// every phone and are fetched separately.
+// input, SSH, files, find my phone and the device itself. Most options belong to one
+// phone and come with the shared device list; notification filters and the
+// folders section apply to every phone and are fetched separately.
 
+import { Dialogs } from "@wailsio/runtime";
 import { icon, type IconKind } from "../icons";
 import {
     connectedIds,
@@ -20,6 +21,7 @@ import {
     group,
     h,
     list,
+    renderIfChanged,
     row,
     sentence,
     textButton,
@@ -460,6 +462,39 @@ function phoneSections(
         ),
     );
 
+    const files = section(
+        "Files",
+        null,
+        row(
+            "Accept files from the phone",
+            "Saved to the Quava folder in your home directory. Otherwise the phone's files are declined.",
+            settingToggle(
+                "Accept files",
+                flag(settings, "auto_accept_ft", false),
+                ["ft-auto-accept-on", "ft-auto-accept-off"],
+                [
+                    "Files from this phone will be saved",
+                    "Files from this phone will be declined",
+                ],
+                send,
+            ),
+        ),
+        row(
+            "Let the phone browse this computer",
+            "Its file explorer can open, download, upload, rename and delete your files.",
+            settingToggle(
+                "Allow browsing",
+                flag(settings, "browse_allowed", false),
+                ["browse-enable", "browse-disable"],
+                [
+                    "This phone can browse this computer",
+                    "Browsing is off for this phone",
+                ],
+                send,
+            ),
+        ),
+    );
+
     const find = section(
         "Find my phone",
         null,
@@ -511,6 +546,7 @@ function phoneSections(
         clipboard,
         input,
         ssh,
+        files,
         find,
         deviceCard,
     ];
@@ -518,7 +554,97 @@ function phoneSections(
 
 /* ---- Page ---------------------------------------------------------------- */
 
+/**
+ * Folders this computer uses for every phone: where files from phones are
+ * saved, and where phones' shared folders are mounted. Not per phone, so
+ * they sit below the phone's own settings.
+ */
+function foldersBlock(): { element: HTMLElement; load: () => void } {
+    const body = list();
+    const folders = { save: "", mount: "" };
+
+    function render(): void {
+        renderIfChanged(body, JSON.stringify(folders), () => [
+            row(
+                "Save files from your phone to",
+                folders.save || "…",
+                textButton("Change…", () => void choose("save")),
+            ),
+            row(
+                "Mount phones' shared folders in",
+                folders.mount ? `${folders.mount} (one folder per phone)` : "…",
+                textButton("Change…", () => void choose("mount")),
+            ),
+        ]);
+    }
+
+    async function load(): Promise<void> {
+        const [save, mount] = await Promise.allSettled([
+            request("file-transfer-dir"),
+            request("file-transfer-mount-dir"),
+        ]);
+        folders.save =
+            save.status === "fulfilled"
+                ? String(save.value.directory ?? "")
+                : "";
+        folders.mount =
+            mount.status === "fulfilled"
+                ? String(mount.value.directory ?? "")
+                : "";
+        render();
+    }
+
+    async function choose(which: "save" | "mount"): Promise<void> {
+        const title =
+            which === "save"
+                ? "Save files from your phone to"
+                : "Mount phones' shared folders in";
+        let chosen: string;
+        try {
+            chosen = await Dialogs.OpenFile({
+                Title: title,
+                CanChooseDirectories: true,
+                CanChooseFiles: false,
+                CanCreateDirectories: true,
+                Directory: folders[which] || undefined,
+                ButtonText: "Choose",
+            });
+        } catch (error) {
+            toast(errorText(error));
+            return;
+        }
+        if (!chosen) return;
+        try {
+            const reply = await request(
+                which === "save"
+                    ? "file-transfer-dir-set"
+                    : "file-transfer-mount-dir-set",
+                { path: chosen },
+            );
+            folders[which] =
+                typeof reply.directory === "string" ? reply.directory : chosen;
+            render();
+            toast(
+                which === "save"
+                    ? `Files from your phone will be saved to ${folders.save}`
+                    : `Phones will be mounted in ${folders.mount}`,
+            );
+        } catch (error) {
+            // e.g. a folder in /mnt this user doesn't own; the daemon's
+            // message says how to hand it over.
+            toast(errorText(error));
+        }
+    }
+
+    render();
+    return {
+        element: group("Folders", "For every phone", null, body),
+        load: () => void load(),
+    };
+}
+
 export function settingsPage(): Page {
+    const folders = foldersBlock();
     const filters = filtersBlock();
     let pickerKey = "";
     const phonePicker = dropdown("Phone", [], "", (value) => {
@@ -534,7 +660,6 @@ export function settingsPage(): Page {
     let selected: string | null = null;
     let snapshot = "";
     let lastReply: Reply | null = null;
-
 
     function render(reply: Reply | null): void {
         lastReply = reply;
@@ -605,12 +730,10 @@ export function settingsPage(): Page {
     subscribeDevices(render);
 
     return {
-        root: h(
-            "section.q-page",
-            {},
-            pickerRow,
-            sections,
-        ),
-        shown: () => filters.load(),
+        root: h("section.q-page", {}, pickerRow, sections, folders.element),
+        shown: () => {
+            filters.load();
+            folders.load();
+        },
     };
 }

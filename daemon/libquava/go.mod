@@ -6,6 +6,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/godbus/dbus/v5 v5.2.4
+	github.com/hanwen/go-fuse/v2 v2.12.1
 	golang.design/x/clipboard v0.11.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0

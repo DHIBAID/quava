@@ -23,6 +23,11 @@ type DeviceStatus struct {
 	StorageFree  int64 `json:"storage_free"`
 	StorageTotal int64 `json:"storage_total"`
 
+	// SharedFolders is how many folders the phone lets this computer
+	// browse. Phones that predate browsing never send it, which reads as 0:
+	// nothing to mount, and no browse request ever reaches them.
+	SharedFolders int `json:"shared_folders"`
+
 	Model          string    `json:"model,omitempty"`
 	AndroidVersion string    `json:"android_version,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`

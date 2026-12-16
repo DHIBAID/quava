@@ -21,6 +21,10 @@ type Request struct {
 	// Device names a system audio output; empty means the default output.
 	Device  string                      `json:"device,omitempty"`
 	Filters *models.NotificationFilters `json:"filters,omitempty"`
+	// Path is a local file, absolute, for file-push. Paths sends several,
+	// one after another.
+	Path  string   `json:"path,omitempty"`
+	Paths []string `json:"paths,omitempty"`
 }
 
 type Response struct {
@@ -37,6 +41,7 @@ type Response struct {
 	ConnectedDeviceIDs []string                    `json:"connected_device_ids,omitempty"`
 	AudioDevices       []models.AudioOutputDevice  `json:"audio_devices,omitempty"`
 	Filters            *models.NotificationFilters `json:"filters,omitempty"`
+	Directory          string                      `json:"directory,omitempty"`
 }
 
 // NotificationFilters is the host's Android-notification filter rules.

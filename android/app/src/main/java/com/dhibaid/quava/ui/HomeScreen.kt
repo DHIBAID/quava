@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Mouse
@@ -63,7 +64,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import com.dhibaid.quava.service.BackgroundRestrictions
+import com.dhibaid.quava.service.ReceiveLocation
 import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.transport.PairingServer
 import com.dhibaid.quava.ui.components.Group
@@ -81,6 +84,7 @@ fun HomeScreen(
     onRemoteControlClick: () -> Unit = {},
     onMediaControlClick: () -> Unit = {},
     onTerminalClick: () -> Unit = {},
+    onFilesClick: () -> Unit = {},
     onGrantLocalNetworkAccess: () -> Unit = {},
 ) {
     val state by server.state.collectAsStateWithLifecycle()
@@ -105,6 +109,10 @@ fun HomeScreen(
     val notificationAccess = remember(resumeCount) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
+    // Folder access can be revoked from system settings, so re-check it too.
+    LaunchedEffect(resumeCount) { ReceiveLocation.refresh(context) }
+    val saveLocation by ReceiveLocation.state.collectAsStateWithLifecycle()
+    val pickSaveFolder = rememberFolderPicker()
     // Battery settings are also changed in system screens, so re-check them
     // on resume too (issue #39).
     var killAcknowledged by remember { mutableIntStateOf(0) }
@@ -207,6 +215,14 @@ fun HomeScreen(
                         icon = Icons.Filled.Terminal,
                         onClick = onTerminalClick,
                     )
+                    ListDivider()
+                    ListRow(
+                        title = "Files",
+                        subtitle = "Send and receive files",
+                        icon = Icons.Filled.Folder,
+                        onClick = onFilesClick,
+                    )
+
                 }
 
                 state.paired -> Group(title = null) {
@@ -218,6 +234,14 @@ fun HomeScreen(
 
                 if (!notificationAccess) {
                     NotificationAccessCard(onEnable = onEnableNotificationAccess)
+                }
+
+                if (state.paired && (!saveLocation.chosen || saveLocation.accessLost)) {
+                    SaveLocationCard(
+                        accessLost = saveLocation.accessLost,
+                        onUseDefault = { ReceiveLocation.useDefault(context) },
+                        onChooseFolder = pickSaveFolder,
+                    )
                 }
 
                 if (state.paired && background.needsAttention) {
@@ -380,6 +404,30 @@ private fun Notice(
                 actions()
             }
         }
+    }
+}
+
+/**
+ * First-run setup for received files: keep the default, which needs no
+ * permission, or pick a folder, which Android only allows after the user
+ * grants Quava access to it in the system picker.
+ */
+@Composable
+private fun SaveLocationCard(accessLost: Boolean, onUseDefault: () -> Unit, onChooseFolder: () -> Unit) {
+    Notice(
+        icon = Icons.Filled.Folder,
+        title = if (accessLost) "Quava can't save to your folder anymore" else "Where should files from your computer go?",
+        body = if (accessLost) {
+            "Access to the folder you picked was removed, so files are going to ${ReceiveLocation.defaultLabel()} " +
+                    "for now. Pick the folder again to give Quava access."
+        } else {
+            "They go to ${ReceiveLocation.defaultLabel()} unless you pick another folder. " +
+                    "Android asks you to allow access to a folder you pick."
+        },
+        urgent = accessLost,
+    ) {
+        TextButton(onClick = onUseDefault) { Text("Use ${ReceiveLocation.defaultLabel()}") }
+        Button(onClick = onChooseFolder, shape = MaterialTheme.shapes.small) { Text("Choose folder") }
     }
 }
 

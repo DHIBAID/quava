@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -315,4 +316,15 @@ func unwrapOpError(err error) error {
 		return opErr.Err
 	}
 	return err
+}
+
+// OpenPath opens a received file in the desktop's default app for it.
+func (d *DaemonService) OpenPath(path string) error {
+	if !filepath.IsAbs(path) {
+		return errors.New("not an absolute path")
+	}
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("the file is gone: %w", unwrapOpError(err))
+	}
+	return exec.Command("xdg-open", path).Start()
 }

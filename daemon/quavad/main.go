@@ -20,6 +20,7 @@ import (
 	"libquava/clipboard"
 	"libquava/config"
 	"libquava/discovery"
+	quavaft "libquava/file-transfer"
 	"libquava/inputs"
 	"libquava/notifications"
 
@@ -48,8 +49,12 @@ type Daemon struct {
 	connections          map[net.Conn]struct{}
 	watcher              *discovery.Watcher
 	sshService           *quavassh.Service
-	audioAutoMuted       bool // true while a phone call put the host's audio into a mute WE applied
-	audioWasMutedBefore  bool // the host's own mute state right before we auto-muted it
+	ftService            *quavaft.Service
+	transfers            *transferBook
+	browseMu             sync.Mutex
+	browse               map[string]*browseWatch // by peer device ID
+	audioAutoMuted       bool                    // true while a phone call put the host's audio into a mute WE applied
+	audioWasMutedBefore  bool                    // the host's own mute state right before we auto-muted it
 }
 
 // startProfiling starts the profiling server and returns its shutdown function.
@@ -123,6 +128,25 @@ func main() {
 	} else {
 		d.sshService = service
 	}
+
+	if service, err := quavaft.NewService(store.FileTransferDir()); err != nil {
+		log.Printf("file transfer: service unavailable: %v", err)
+	} else {
+		d.ftService = service
+		log.Printf("file transfer: saving received files to %s", service.Directory)
+	}
+
+	d.transfers = newTransferBook()
+	d.browse = map[string]*browseWatch{}
+	// Phones mounted as folders must not outlive the daemon as dead mounts.
+	defer d.stopAllBrowse()
+	if notifier, err := notifications.NewTransferNotifier(d.onTransferNotificationAction); err != nil {
+		log.Printf("file transfer: desktop notifications unavailable: %v", err)
+	} else {
+		d.transfers.notifier = notifier
+		defer func() { _ = notifier.Close() }()
+	}
+	go d.transfers.runNotifications(runCtx)
 
 	// pprof exposes process memory and goroutines to other local users, so
 	// enable its HTTP listener only when explicitly requested for debugging.

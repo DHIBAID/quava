@@ -40,6 +40,7 @@ func (s *Session) handleDeviceStatus(msg protocol.Message) {
 		StorageTotal:   int64(payloadInt(p, 12, -1)),
 		Model:          payloadText(p, 13),
 		AndroidVersion: payloadText(p, 14),
+		SharedFolders:  payloadInt(p, 15, 0),
 		UpdatedAt:      time.Now(),
 	}
 

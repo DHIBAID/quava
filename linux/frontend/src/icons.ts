@@ -31,6 +31,10 @@ export type IconKind =
     | "keyboard"
     | "terminal"
     | "trash"
+    | "folder"
+    | "upload"
+    | "download"
+    | "error"
     | "minimise"
     | "close";
 
@@ -67,6 +71,10 @@ const SHAPES: Record<
     link: `<path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3" ${STROKE}/>`,
     keyboard: `<rect x="2.5" y="6" width="19" height="12" rx="2.5" ${STROKE}/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14.5h8" ${STROKE}/>`,
     terminal: `<rect x="2.5" y="4.5" width="19" height="15" rx="2.5" ${STROKE}/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5" ${STROKE}/>`,
+    folder: `<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" ${STROKE}/>`,
+    upload: `<path d="M12 16V4.5M7 9.5l5-5 5 5M4.5 19.5h15" ${STROKE}/>`,
+    download: `<path d="M12 4.5V16M7 11l5 5 5-5M4.5 19.5h15" ${STROKE}/>`,
+    error: `<circle cx="12" cy="12" r="8.5" ${STROKE}/><path d="M12 7.5v5.5M12 16.5h.01" ${STROKE}/>`,
     trash: `<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" ${STROKE}/>`,
     minimise: `<path d="M6.5 12h11" ${STROKE}/>`,
     close: `<path d="M7 7l10 10M17 7 7 17" ${STROKE}/>`,

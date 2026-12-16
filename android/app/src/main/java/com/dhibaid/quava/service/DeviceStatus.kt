@@ -45,6 +45,8 @@ data class DeviceStatus(
     val storageTotal: Long = -1,
     val model: String = Build.MODEL,
     val androidVersion: String = Build.VERSION.RELEASE.orEmpty(),
+    /** Folders the computer may browse; it mounts them while this is above 0. */
+    val sharedFolders: Int = 0,
 )
 
 class DeviceStatusCollector(context: Context) {
@@ -183,6 +185,7 @@ class DeviceStatusCollector(context: Context) {
             airplane = airplaneOn(),
             storageFree = storage { availableBytes },
             storageTotal = storage { totalBytes },
+            sharedFolders = BrowseFolders.usable(context).size,
         )
     }
 

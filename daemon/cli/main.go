@@ -19,6 +19,7 @@ func init() {
 		commands.Notification,
 		commands.Input,
 		commands.Ssh,
+		commands.Files,
 		commands.Media,
 		commands.Audio,
 		commands.Status,

@@ -16,6 +16,7 @@ import (
 	"libquava/config"
 	"libquava/discovery"
 	lq "libquava/models"
+	"libquava/notifications"
 	"libquava/pairing"
 	"libquava/protocol"
 	"libquava/session"
@@ -47,7 +48,9 @@ func (d *Daemon) handle(connection net.Conn) {
 
 	req.PeerDeviceID = strings.ToLower(strings.TrimSpace(req.PeerDeviceID))
 	if req.Command != "devices" && req.Command != "discover" && !strings.HasPrefix(req.Command, "media-") &&
-		!strings.HasPrefix(req.Command, "audio-") && !strings.HasPrefix(req.Command, "notif-filters-") && req.PeerDeviceID == "" {
+		!strings.HasPrefix(req.Command, "audio-") && !strings.HasPrefix(req.Command, "notif-filters-") &&
+		// Transfers are named by transfer_id; the daemon knows their device.
+		!strings.HasPrefix(req.Command, "file-transfer") && req.PeerDeviceID == "" {
 		_ = encoder.Encode(models.Response{Error: "peer_device_id is required"})
 		return
 	}
@@ -143,6 +146,49 @@ func (d *Daemon) handle(connection net.Conn) {
 	case "ssh-disable":
 		d.setSSHAllowed(req, encoder, false)
 
+	case "ft-auto-accept-on":
+		d.setAutoAcceptFT(req, encoder, true)
+
+	case "ft-auto-accept-off":
+		d.setAutoAcceptFT(req, encoder, false)
+
+	case "browse-enable":
+		d.setBrowseAllowed(req, encoder, true)
+
+	case "browse-disable":
+		d.setBrowseAllowed(req, encoder, false)
+
+	case "file-push":
+		d.filePush(req, encoder)
+
+	case "file-transfers":
+		d.listTransfers(encoder)
+
+	case "file-transfer-dir":
+		d.transferDirectory(encoder)
+
+	case "file-transfer-dir-set":
+		d.setTransferDirectory(req, encoder)
+
+	case "file-transfer-mount-dir":
+		d.phoneMountDir(encoder)
+
+	case "file-transfer-mount-dir-set":
+		d.setPhoneMountDir(req, encoder)
+
+	case "file-transfers-clear":
+		d.transfers.clearFinished()
+		_ = encoder.Encode(models.Response{})
+
+	case "file-transfer-pause":
+		d.transferAction(req, encoder, notifications.TransferActionPause)
+
+	case "file-transfer-resume":
+		d.transferAction(req, encoder, notifications.TransferActionResume)
+
+	case "file-transfer-cancel":
+		d.transferAction(req, encoder, notifications.TransferActionCancel)
+
 	case "notif-sync-both":
 		d.setNotificationSync(req, encoder, config.NotificationSyncBoth)
 
@@ -183,6 +229,9 @@ func (d *Daemon) devices(req models.Request, enc *json.Encoder) {
 				InputAuto:        d.store.InputAuto(id),
 				AutoConnect:      d.store.AutoConnect(id),
 				SSHAllowed:       d.store.SSHAllowed(id),
+				AutoAcceptFT:     d.store.AutoAcceptFT(id),
+				MountPath:        d.mountPath(id),
+				BrowseAllowed:    d.store.BrowseAllowed(id),
 			}
 		}
 		status := make(map[string]lq.DeviceStatus)

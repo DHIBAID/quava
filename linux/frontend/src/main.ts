@@ -4,6 +4,7 @@ import { Events, Window } from "@wailsio/runtime";
 import { ThemeService } from "../bindings/quava-gui";
 import { icon, type IconKind } from "./icons";
 import { devicesPage } from "./pages/devices";
+import { filesPage } from "./pages/files";
 import { mediaPage, paintRange } from "./pages/media";
 import type { Page } from "./pages/page";
 import { settingsPage } from "./pages/settings";
@@ -40,6 +41,7 @@ const NAV: Array<{
 }> = [
     { id: "devices", title: "Devices", icon: "phone", create: devicesPage },
     { id: "media", title: "Media", icon: "music", create: mediaPage },
+    { id: "files", title: "Files", icon: "folder", create: filesPage },
     {
         id: "settings",
         title: "Settings",

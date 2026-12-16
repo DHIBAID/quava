@@ -178,6 +178,11 @@ p {
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+/* Only the controls opt out of dragging, so every empty stretch of the
+   title bar - around the buttons and between the tabs - moves the window. */
+.q-titlebar button {
     --wails-draggable: no-drag;
 }
 
@@ -202,7 +207,6 @@ p {
 .q-tabs {
     display: flex;
     gap: 2px;
-    --wails-draggable: no-drag;
 }
 
 .q-tab {
@@ -1393,4 +1397,52 @@ p {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+/* ---- Files --------------------------------------------------------------- */
+
+.q-transfer .q-icon.failed {
+    color: var(--danger);
+}
+
+.q-transfer-icon {
+    flex: none;
+    color: var(--accent);
+    display: flex;
+}
+
+.q-transfer .q-dim.failed {
+    color: var(--danger);
+}
+
+/* The slider's track and fill, without a thumb. */
+.q-transfer-bar {
+    height: 4px;
+    margin-top: 6px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.q-transfer-bar > div {
+    height: 100%;
+    background: var(--primary);
+    transition: width 0.4s ease;
+}
+
+.q-transfer-bar.paused > div {
+    background: var(--dim);
+}
+
+/* Files dragged over the Files page: Wails adds file-drop-target-active. */
+.q-drop-page {
+    border-radius: var(--r-lg);
+    outline: 2px dashed transparent;
+    outline-offset: 6px;
+    transition: outline-color 0.15s ease, background-color 0.15s ease;
+}
+
+.q-drop-page.file-drop-target-active {
+    outline-color: var(--accent-line);
+    background-color: var(--accent-soft);
 }

@@ -1,5 +1,7 @@
 package protocol
 
+import "time"
+
 const DefaultMaxFrameSize = 64 * 1024
 
 // Payload limits. A whole frame is capped at DefaultMaxFrameSize, so large
@@ -12,6 +14,16 @@ const (
 	// DefaultMaxFrameSize once CBOR map/key overhead and the AEAD tag are
 	// accounted for.
 	SSHDataChunkSize = 32 * 1024
+
+	// Default Tieout for FT*Ack packets.
+	FTAckTimeout = 3 * time.Second
+
+	// FTRequestTimeout bounds how long a file-transfer request waits for the
+	// peer's ack. Longer than FTAckTimeout because the peer may be writing the
+	// previous chunk to slow storage first, but it must exist: sendRequest
+	// only gives up when its context does, and the daemon's own callers pass
+	// contexts that never expire.
+	FTRequestTimeout = 30 * time.Second
 )
 
 const (
@@ -96,6 +108,105 @@ const (
 	MessageTypeSSHOpenAck = 0x39
 	MessageTypeSSHData    = 0x3a
 	MessageTypeSSHClose   = 0x3b
+
+	// FTOpen/FTOpenAck establish the file-transfer subsystem once per session
+	// (not once per file): FTOpenAck grants or denies with a reason, same shape
+	// as every other grant/deny ack here. Once open, only one file operation
+	// runs at a time; FTRead/FTReadAck and FTWrite/FTWriteAck carry one
+	// transfer's chunks, each carrying its own transfer ID so a reply always
+	// identifies which request it answers. FTFilePush/FTFilePushAck is only the
+	// unsolicited "incoming file, accept?" handshake - once accepted, the actual
+	// bytes travel over the same FTWrite path as any other write, so there is
+	// exactly one chunk-transfer implementation, not two.
+	//
+	// Every Ack above can itself carry a failure reason (permissions, malformed
+	// path, I/O error) - there is no separate generic reject message. A missing
+	// or errored ack, or a transport error, ends the file-transfer session: see
+	// FTClose below.
+	MessageFTOpen     = 0x3c
+	MessageFTOpenAck  = 0x3d
+	MessageFTRead     = 0x3e
+	MessageFTReadAck  = 0x3f
+	MessageFTWrite    = 0x40
+	MessageFTWriteAck = 0x41
+
+	// Browsing. The host reads and changes folders the phone shares (it
+	// mounts them as a folder of its own), so the host is always the client
+	// here and the phone always answers. Unlike push transfers above, this
+	// lane is stateless and concurrent: it needs no FTOpen, many requests may
+	// be in flight at once, and a failed ack (a missing file, say - routine
+	// for a file manager) fails only that request, never the session. Each
+	// request has its own transaction ID. FTFileOp carries every operation
+	// but reading, keyed by BrowseKey* below; FTRead carries reads, so the
+	// bulk of the traffic has its own type. Paths are "/<root>/<sub path>",
+	// with roots as the phone names them.
+	MessageFTFileOp    = 0x42
+	MessageFTFileOpAck = 0x43
+
+	MessageFTFilePush    = 0x44
+	MessageFTFilePushAck = 0x45
+
+	// FTClose ends the file-transfer session (not one transfer - the whole
+	// FTOpen). FTCloseAck confirms the peer released its file handle, so the
+	// closing side knows it's safe to open a new session rather than racing a
+	// still-cleaning-up peer. This differs from SSHClose, which has no ack,
+	// because SSH tunnels are independent per-tunnel and don't share this
+	// one-operation-at-a-time constraint.
+	MessageFTClose    = 0x46
+	MessageFTCloseAck = 0x47
+
+	// FTPause pauses (payload 0 = true) or resumes (false) the transfer
+	// whose transaction ID it carries. Either side may send it; the sending
+	// side of the transfer stops sending new FTWrite chunks while paused, and
+	// the chunks already in flight are still written and acked. It is a
+	// notification with no ack, like SSHData. Because it shares the transfer's
+	// transaction ID with the FTWriteAck a sender may be waiting for, it must
+	// be dispatched by type before any response correlation.
+	MessageFTPause = 0x48
+
+	// TODO: no retry/resume on a failed or interrupted transfer yet. A missing
+	// ack within the deadline, an ack carrying failure, or any transport error
+	// ends the whole file-transfer session (FTClose/FTCloseAck); the caller
+	// reopens (FTOpen) from scratch to retry.
+
+	// FTFileOp / FTRead request payload keys.
+	BrowseKeyOp     uint64 = 0 // FTFileOp only: one of the BrowseOp* names
+	BrowseKeyPath   uint64 = 1
+	BrowseKeyHandle uint64 = 2 // from an open or create
+	BrowseKeyOffset uint64 = 3
+	BrowseKeyLength uint64 = 4 // FTRead: bytes wanted, at most BrowseChunkSize
+	BrowseKeyData   uint64 = 5 // write
+	BrowseKeyTarget uint64 = 6 // rename: the new path
+	BrowseKeyMode   uint64 = 7 // open: "r", "rw" or "rwt" (truncate)
+	BrowseKeySize   uint64 = 8 // truncate
+
+	// FTFileOpAck / FTReadAck payload keys. Result is an entry, a list of
+	// entries, a handle or a count, by operation; Data is read bytes.
+	BrowseAckOK     uint64 = 0
+	BrowseAckReason uint64 = 1
+	BrowseAckCode   uint64 = 2 // one of the BrowseErr* codes on failure
+	BrowseAckResult uint64 = 3
+	BrowseAckData   uint64 = 4
+
+	// An entry: one file or folder.
+	BrowseEntryName     uint64 = 0
+	BrowseEntryDir      uint64 = 1
+	BrowseEntrySize     uint64 = 2
+	BrowseEntryModified uint64 = 3 // unix milliseconds
+	BrowseEntryWritable uint64 = 4
+	BrowseEntryMode     uint64 = 5 // Unix permission bits, for showing (rwxr-xr-x)
+
+	// BrowseKeyRecursive asks delete to remove a folder with everything in it.
+	BrowseKeyRecursive uint64 = 9
+
+	// FTFilePushDirectory is FTFilePush's optional destination folder, for a
+	// file uploaded from the phone's explorer into the folder it shows. It
+	// is honoured only for a phone allowed to browse this computer; any other
+	// push still lands in the file-transfer folder.
+	FTFilePushDirectory uint64 = 3
+
+	// BrowseChunkSize bounds one read or write, like SSHDataChunkSize.
+	BrowseChunkSize = 32 * 1024
 
 	// MultimediaStateUpdateType identifies whether a multimedia-state payload
 	// contains the complete state or only the current playback position.
