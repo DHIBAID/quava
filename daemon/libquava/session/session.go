@@ -61,6 +61,48 @@ type Session struct {
 	sshTunnel      io.ReadWriteCloser
 	sshTunnelID    []byte
 	sshOpenHandler func(context.Context, SSHOpenRequest) (io.ReadWriteCloser, [32]byte, error)
+
+	ftMu            sync.Mutex
+	ftQueue         chan inputJob
+	ftOpen          bool   // the file-transfer subsystem is open for this session
+	ftOutgoing      bool   // a PushFile call owns the outbound direction right now
+	ftTransactionID []byte // the open FTOpen bracket's transaction ID
+	ftIncoming      FTIncomingFile
+	ftIncomingID    []byte
+	ftOpenHandler   func(context.Context, FTOpenRequest) error
+	ftPushHandler   func(context.Context, FTPushRequest) (FTIncomingFile, error)
+	ftCurrent       *ftTransfer // the one transfer in flight, either direction
+	// ftPending reserves the transfer slot for an incoming push whose
+	// destination is being opened; detaching the bracket clears it, which
+	// tells the handler its destination must be discarded.
+	ftPending []byte
+	// ftClosing is set while CloseFileTransfer waits for the peer's
+	// FTCloseAck; no new push claims the bracket until that is over.
+	ftClosing bool
+	// ftClosed is set by Close: nothing installs file-transfer state after it.
+	ftClosed bool
+	// ftEarlyPause keeps an FTPause that arrived for a push not yet
+	// installed (it can overtake the queued FTFilePush), to apply on install.
+	ftEarlyPause  []byte
+	ftEarlyPaused bool
+	// ftControlMu serialises local pause/resume, so each control's write and
+	// its rollback see the state the previous one left.
+	ftControlMu   sync.Mutex
+	ftObserver    func(FTEvent)
+	browseHandler func(context.Context, BrowseRequest) BrowseReply
+	browseSemInit sync.Once
+	browseSem     chan struct{}
+
+	doneInit  sync.Once
+	doneClose sync.Once
+	done      chan struct{}
+}
+
+// Done is closed once the session is closed, for whatever reason. Things
+// tied to one session (a mounted phone, say) watch it to end with it.
+func (s *Session) Done() <-chan struct{} {
+	s.doneInit.Do(func() { s.done = make(chan struct{}) })
+	return s.done
 }
 
 // RemoteAddr returns the network address of the authenticated peer.
@@ -331,9 +373,11 @@ func (s *Session) startDispatcher(ctx context.Context) {
 		s.inputQueue = make(chan inputJob, 128)
 		s.eventQueue = make(chan inputJob, 64)
 		s.sshQueue = make(chan inputJob, 256)
+		s.ftQueue = make(chan inputJob, 256)
 		go s.runInputWorker(ctx)
 		go s.runEventWorker(ctx)
 		go s.runSSHWorker(ctx)
+		go s.runFTWorker(ctx)
 		go func() {
 			for {
 				msg, err := s.conn.ReadMessage(ctx)
@@ -348,7 +392,22 @@ func (s *Session) startDispatcher(ctx context.Context) {
 }
 
 func (s *Session) dispatchIncoming(ctx context.Context, msg protocol.Message) {
+	// FTPause carries the transaction ID of the transfer it pauses, which is
+	// also the ID PushFile is awaiting an FTWriteAck under: correlating it
+	// as a response would hand it to PushFile as that ack. It only flips a
+	// flag, so it is handled here, on the reader, ahead of the FT queue too -
+	// a pause should not wait behind the chunks it is meant to stop.
+	if msg.Type == protocol.MessageFTPause {
+		s.handleFTPause(msg)
+		return
+	}
 	if s.deliverResponse(msg) {
+		return
+	}
+	// The phone browsing this computer: a request, never a response (those
+	// were delivered above).
+	if msg.Type == protocol.MessageFTFileOp {
+		s.serveBrowse(ctx, msg)
 		return
 	}
 	job := inputJob{ctx: ctx, msg: msg}
@@ -364,6 +423,18 @@ func (s *Session) dispatchIncoming(ctx context.Context, msg protocol.Message) {
 		case s.sshQueue <- job:
 		default:
 			s.overflowSSHTunnel(ctx, msg)
+		}
+		return
+
+	case protocol.MessageFTOpen, protocol.MessageFTFilePush, protocol.MessageFTWrite, protocol.MessageFTClose:
+		// Same reasoning as the SSH queue above: a dropped FTWrite chunk
+		// desyncs the transfer just as badly as a dropped SSHData chunk
+		// would, and this goroutine is still the session's only frame
+		// reader, so it cannot block waiting for the FT worker either.
+		select {
+		case s.ftQueue <- job:
+		default:
+			s.overflowFileTransfer(ctx, msg)
 		}
 		return
 	}
@@ -613,7 +684,12 @@ func (s *Session) handleClearNotification(ctx context.Context, msg protocol.Mess
 }
 
 func (s *Session) Close() error {
-	if s == nil || s.conn == nil {
+	if s == nil {
+		return nil
+	}
+	s.Done() // makes sure the channel exists to close
+	defer s.doneClose.Do(func() { close(s.done) })
+	if s.conn == nil {
 		return nil
 	}
 	s.sshMu.Lock()
@@ -624,6 +700,26 @@ func (s *Session) Close() error {
 	if tunnel != nil {
 		_ = tunnel.Close()
 	}
+
+	// Mark the session closed first, so a push handler still opening its
+	// destination discards it instead of installing it after this cleanup.
+	s.ftMu.Lock()
+	s.ftClosed = true
+	outgoing := s.ftCurrent
+	if outgoing != nil && outgoing.cancel != nil && outgoing.cancelled == "" && outgoing.failed == "" {
+		outgoing.failed = "disconnected"
+	}
+	s.ftMu.Unlock()
+	if _, incoming, matched := s.detachFileTransfer(); matched && incoming != nil {
+		incoming.Abort()
+	}
+	s.ftEndIncoming(models.FileTransferFailed, "disconnected")
+	// A push paused with nothing in flight would otherwise wait forever for
+	// a resume; cancelling it lets PushFile release its file and report.
+	if outgoing != nil && outgoing.cancel != nil {
+		outgoing.cancel()
+	}
+
 	return s.conn.Close()
 }
 

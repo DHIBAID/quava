@@ -11,6 +11,7 @@ import com.upokecenter.cbor.CBORObject
 import com.upokecenter.cbor.CBORType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.ByteBuffer
 import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -316,6 +318,7 @@ class PairingProtocol(private val appContext: Context) {
                     12 to status.storageTotal,
                     13 to status.model,
                     14 to status.androidVersion,
+                    15 to status.sharedFolders,
                 )
             )
         )
@@ -440,6 +443,216 @@ class PairingProtocol(private val appContext: Context) {
         writeMessage(session.output, Message(SSH_CLOSE, tunnelId, mapOf(0 to reason)))
     }
 
+    // ---- File transfer -----------------------------------------------------------
+    //
+    // Direct push only (docs/protocol.md, "File transfer"). Either side may
+    // push; the subsystem is opened once per session with FT_OPEN and stays
+    // open across pushes until either side sends FT_CLOSE. Every request here
+    // gets an ack, so outbound requests reuse the register-before-write
+    // pattern openSshTunnel uses, keyed by ack type as well as transaction ID:
+    // FT_FILE_PUSH and every FT_WRITE of one file share a transaction ID.
+
+    /** What the host's requests are handed to. Each answer becomes that request's ack. */
+    internal interface FileTransferPeer {
+        /** The host wants to open the subsystem. Null grants it; a string denies it with that reason. */
+        fun onOpen(): String?
+
+        /** The host announces a file. Null accepts it; a string declines it with that reason. */
+        fun onFilePush(transferId: ByteArray, name: String, size: Long, mimeType: String?): String?
+
+        /** One chunk of an accepted file. */
+        fun onWrite(transferId: ByteArray, chunk: ByteArray): WriteResult
+
+        /** The host ended the subsystem, abandoning anything in flight. */
+        fun onClose(reason: String)
+
+        /** The host paused or resumed the transfer with this ID. No ack. */
+        fun onPause(transferId: ByteArray, paused: Boolean)
+    }
+
+    internal sealed interface WriteResult {
+        data object Written : WriteResult
+
+        /** A chunk for no transfer this phone knows about; only the chunk is refused. */
+        data class Stray(val reason: String) : WriteResult
+
+        /** The transfer itself broke: refuse the chunk, then end the subsystem. */
+        data class Failed(val reason: String) : WriteResult
+    }
+
+    /**
+     * Answers the computer's browse requests (FT_FILE_OP, FT_READ) for the
+     * folders this phone shares. It must not block: the session reader hands
+     * requests over and moves on, and the answer is sent later with
+     * [sendBrowseReply].
+     */
+    internal interface BrowsePeer {
+        fun onRequest(session: RuntimeSession, message: Message)
+    }
+
+    // The other way: this phone's file explorer browsing the computer. Each
+    // request has its own transaction ID and any number may be in flight.
+    private val pendingBrowseAcks = ConcurrentHashMap<String, CompletableDeferred<Message>>()
+
+    /** Sends one browse request to the computer and waits for its answer. */
+    internal suspend fun browseComputer(session: RuntimeSession, payload: Map<Int, Any?>): Message {
+        val transactionId = newTransactionId()
+        val key = transactionKey(transactionId)
+        val deferred = CompletableDeferred<Message>()
+        pendingBrowseAcks[key] = deferred
+        try {
+            writeMessage(session.output, Message(FT_FILE_OP, transactionId, payload))
+            return withTimeout(BROWSE_TIMEOUT_MS) { deferred.await() }
+        } finally {
+            pendingBrowseAcks.remove(key)
+        }
+    }
+
+    /** Answers one browse request with its matching ack type and transaction ID. */
+    internal fun sendBrowseReply(session: RuntimeSession, request: Message, payload: Map<Int, Any?>) {
+        val ackType = if (request.type == FT_READ) FT_READ_ACK else FT_FILE_OP_ACK
+        writeMessage(session.output, Message(ackType, request.transactionId, payload))
+    }
+
+    /** An FT_*_ACK's outcome: field 0 is the verdict, field 1 the optional reason. */
+    internal data class FileTransferAck(val ok: Boolean, val reason: String?)
+
+    private val pendingFileTransferAcks = ConcurrentHashMap<String, CompletableDeferred<Message>>()
+
+    private fun fileTransferKey(ackType: Long, transactionId: ByteArray) =
+        "$ackType/${transactionKey(transactionId)}"
+
+    internal fun newTransactionId(): ByteArray = randomBytes(TRANSACTION_ID_BYTES)
+
+    private suspend fun fileTransferRequest(
+        session: RuntimeSession,
+        type: Long,
+        ackType: Long,
+        transactionId: ByteArray,
+        payload: Map<Int, Any?>,
+    ): FileTransferAck {
+        val key = fileTransferKey(ackType, transactionId)
+        val deferred = CompletableDeferred<Message>()
+        pendingFileTransferAcks[key] = deferred
+        try {
+            writeMessage(session.output, Message(type, transactionId, payload))
+            val ack = withTimeout(FT_ACK_TIMEOUT_MS) { deferred.await() }
+            return FileTransferAck(ack.payload[0] as? Boolean ?: false, ack.payload[1] as? String)
+        } finally {
+            pendingFileTransferAcks.remove(key)
+        }
+    }
+
+    internal suspend fun openFileTransfer(session: RuntimeSession) =
+        newTransactionId().let { fileTransferRequest(session, FT_OPEN, FT_OPEN_ACK, it, emptyMap()) }
+
+    internal suspend fun pushFile(
+        session: RuntimeSession,
+        transferId: ByteArray,
+        name: String,
+        size: Long,
+        mimeType: String?,
+        directory: String? = null,
+    ): FileTransferAck {
+        val payload = buildMap<Int, Any?> {
+            put(0, name)
+            put(1, size)
+            if (!mimeType.isNullOrBlank()) put(2, mimeType)
+            // An upload from the explorer: the computer's folder to put it in.
+            if (!directory.isNullOrBlank()) put(3, directory)
+        }
+        return fileTransferRequest(session, FT_FILE_PUSH, FT_FILE_PUSH_ACK, transferId, payload)
+    }
+
+    // Every FT_WRITE of one file carries the same transaction ID, so their
+    // acks can't be told apart by ID - only by order. The receiver handles
+    // chunks in order and acks each one, so a sender may keep several in
+    // flight and match the Nth ack to the Nth chunk. One channel per file
+    // collects them in arrival order.
+    private val fileChunkAcks = ConcurrentHashMap<String, Channel<Message>>()
+
+    /** Sends one file's chunks without waiting for each ack in turn. Close it when done. */
+    internal inner class ChunkStream(
+        private val session: RuntimeSession,
+        private val transferId: ByteArray,
+    ) : AutoCloseable {
+        private val key = transactionKey(transferId)
+        private val acks = Channel<Message>(Channel.UNLIMITED).also { fileChunkAcks[key] = it }
+
+        fun send(chunk: ByteArray) = writeMessage(session.output, Message(FT_WRITE, transferId, mapOf(0 to chunk)))
+
+        /** The ack for the oldest chunk not yet acknowledged. */
+        suspend fun nextAck(): FileTransferAck {
+            val ack = withTimeout(FT_ACK_TIMEOUT_MS) { acks.receive() }
+            return FileTransferAck(ack.payload[0] as? Boolean ?: false, ack.payload[1] as? String)
+        }
+
+        override fun close() {
+            fileChunkAcks.remove(key)
+            acks.close()
+        }
+    }
+
+    /**
+     * Tells the host the subsystem is over, without waiting for its
+     * FT_CLOSE_ACK: this is only sent after something already broke, and the
+     * host tears its side down whether or not the ack makes it back.
+     */
+    internal fun sendFileTransferClose(session: RuntimeSession, reason: String) {
+        runCatching { writeMessage(session.output, Message(FT_CLOSE, newTransactionId(), mapOf(0 to reason))) }
+            .onFailure { Log.w("Quava", "could not send file transfer close", it) }
+    }
+
+    /**
+     * Pauses or resumes a transfer on the host's side too. Whichever side is
+     * sending stops between chunks; it is a notification, with no ack.
+     */
+    internal fun sendFileTransferPause(session: RuntimeSession, transferId: ByteArray, paused: Boolean) {
+        writeMessage(session.output, Message(FT_PAUSE, transferId, mapOf(0 to paused)))
+    }
+
+    private fun handleFileTransferRequest(session: RuntimeSession, message: Message, peer: FileTransferPeer) {
+        fun ack(type: Long, ok: Boolean, reason: String?) = writeMessage(
+            session.output,
+            Message(type, message.transactionId, if (ok || reason == null) mapOf(0 to ok) else mapOf(0 to ok, 1 to reason)),
+        )
+
+        when (message.type) {
+            FT_OPEN -> {
+                val denial = peer.onOpen()
+                ack(FT_OPEN_ACK, denial == null, denial)
+            }
+
+            FT_FILE_PUSH -> {
+                val name = message.payload[0] as? String
+                val size = message.payload[1] as? Long
+                val denial = if (name == null || size == null || size < 0) {
+                    "invalid request"
+                } else {
+                    peer.onFilePush(message.transactionId, name, size, message.payload[2] as? String)
+                }
+                ack(FT_FILE_PUSH_ACK, denial == null, denial)
+            }
+
+            FT_WRITE -> {
+                val chunk = message.payload[0] as? ByteArray
+                when (val result = if (chunk == null) WriteResult.Stray("invalid request") else peer.onWrite(message.transactionId, chunk)) {
+                    WriteResult.Written -> ack(FT_WRITE_ACK, true, null)
+                    is WriteResult.Stray -> ack(FT_WRITE_ACK, false, result.reason)
+                    is WriteResult.Failed -> {
+                        ack(FT_WRITE_ACK, false, result.reason)
+                        sendFileTransferClose(session, "file-transfer write failed")
+                    }
+                }
+            }
+
+            FT_CLOSE -> {
+                peer.onClose(message.payload[0] as? String ?: "")
+                writeMessage(session.output, Message(FT_CLOSE_ACK, message.transactionId, emptyMap()))
+            }
+        }
+    }
+
     internal fun sendMediaControl(session: RuntimeSession, control: MediaControl) {
         writeMessage(
             session.output,
@@ -471,6 +684,8 @@ class PairingProtocol(private val appContext: Context) {
         onUnpair: () -> Unit,
         onSshData: (Message) -> Unit,
         onSshClosed: (Message) -> Unit,
+        fileTransfers: FileTransferPeer,
+        browse: BrowsePeer,
     ) {
         while (!session.socket.isClosed) {
             Log.d("Quava", "waiting for session message...")
@@ -639,6 +854,43 @@ class PairingProtocol(private val appContext: Context) {
 
                 SSH_CLOSE -> onSshClosed(message)
 
+                // Handled inline, on this reader: each answer is one small
+                // write, and handling them in order is what keeps a file's
+                // chunks in order.
+                FT_OPEN, FT_FILE_PUSH, FT_WRITE, FT_CLOSE ->
+                    handleFileTransferRequest(session, message, fileTransfers)
+
+                FT_PAUSE -> (message.payload[0] as? Boolean)?.let {
+                    fileTransfers.onPause(message.transactionId, it)
+                }
+
+                FT_WRITE_ACK -> {
+                    val stream = fileChunkAcks[transactionKey(message.transactionId)]
+                    if (stream == null || stream.trySend(message).isFailure) {
+                        Log.d("Quava", "file chunk ack with nobody waiting")
+                    }
+                }
+
+                FT_OPEN_ACK, FT_FILE_PUSH_ACK, FT_CLOSE_ACK -> {
+                    val waiting = pendingFileTransferAcks.remove(fileTransferKey(message.type, message.transactionId))
+                    // An FT_CLOSE_ACK for a close sent without waiting lands here too.
+                    if (waiting == null || !waiting.complete(message)) {
+                        Log.d("Quava", "file transfer ack ${message.type} with nobody waiting")
+                    }
+                }
+
+                // The computer browsing the folders this phone shares. Only
+                // sent once the phone reports sharing some (device status 15).
+                FT_READ, FT_FILE_OP -> browse.onRequest(session, message)
+
+                // The computer answering this phone's explorer.
+                FT_FILE_OP_ACK -> {
+                    val waiting = pendingBrowseAcks.remove(transactionKey(message.transactionId))
+                    if (waiting == null || !waiting.complete(message)) {
+                        Log.d("Quava", "browse answer with nobody waiting")
+                    }
+                }
+
                 else -> {
                     error("unexpected session message ${message.type}")
                 }
@@ -770,8 +1022,11 @@ class PairingProtocol(private val appContext: Context) {
                 this[CBORObject.FromObject(3)] = payload
             }.EncodeToBytes()
             require(encoded.size <= MAX_FRAME_BYTES) { "response frame is too large" }
-            output.writeInt(encoded.size)
-            output.write(encoded)
+            // One write of the whole frame: the sealing stream re-scans what it
+            // has buffered on every write, so writing the length on its own
+            // (writeInt is four one-byte writes) costs five passes, not one.
+            val frame = ByteBuffer.allocate(4 + encoded.size).putInt(encoded.size).put(encoded).array()
+            output.write(frame)
             output.flush()
         }
     }
@@ -948,6 +1203,33 @@ class PairingProtocol(private val appContext: Context) {
         private const val SSH_DATA = 0x3aL
         private const val SSH_CLOSE = 0x3bL
         private const val SSH_OPEN_TIMEOUT_MS = 10_000L
+        private const val FT_OPEN = 0x3cL
+        private const val FT_OPEN_ACK = 0x3dL
+        internal const val FT_READ = 0x3eL
+        private const val FT_READ_ACK = 0x3fL
+        private const val FT_WRITE = 0x40L
+        private const val FT_WRITE_ACK = 0x41L
+        private const val FT_FILE_OP = 0x42L
+        private const val FT_FILE_OP_ACK = 0x43L
+        private const val FT_FILE_PUSH = 0x44L
+        private const val FT_FILE_PUSH_ACK = 0x45L
+        private const val FT_CLOSE = 0x46L
+        private const val FT_CLOSE_ACK = 0x47L
+        private const val FT_PAUSE = 0x48L
+        // Long enough for the host to write the previous chunk to a slow disk.
+        private const val FT_ACK_TIMEOUT_MS = 30_000L
+        private const val BROWSE_TIMEOUT_MS = 20_000L
+
+        /**
+         * Chunks a sender keeps unacknowledged: 1 MiB, enough to fill a
+         * Wi-Fi link instead of idling for a round trip after every chunk.
+         * The daemon queues up to 256 file-transfer messages before giving
+         * up on a stalled transfer, so this stays far below that.
+         */
+        internal const val FILE_CHUNKS_IN_FLIGHT = 32
+
+        /** Bytes per FT_WRITE: the daemon's SSHDataChunkSize, well inside one frame. */
+        internal const val FILE_CHUNK_BYTES = 32 * 1024
         private const val MULTIMEDIA = 0x30L
         private const val MULTIMEDIA_ACK = 0x31L
         private const val MULTIMEDIA_STATE = 0x32L

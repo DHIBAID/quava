@@ -30,29 +30,39 @@ import com.dhibaid.quava.ui.theme.accentColor
 // The app's layout unit, shared with the desktop app: a titled group whose
 // rows sit in one box, split by hairlines. Screens are columns of these.
 
-/** A heading (sentence case, not shouted) over a boxed list. */
+/**
+ * A heading (sentence case, not shouted) over a boxed list. [action] sits at
+ * the heading's end, like the desktop app's group actions.
+ */
 @Composable
 fun Group(
     title: String?,
     modifier: Modifier = Modifier,
     description: String? = null,
+    action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
-            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (description != null) {
+            Row(
+                modifier = Modifier.padding(start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                     )
+                    if (description != null) {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                action?.invoke()
             }
         }
         ListBox(content = content)

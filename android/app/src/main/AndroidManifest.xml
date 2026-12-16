@@ -11,6 +11,10 @@
          Requested in MainActivity; QuavaService waits for it. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- Keeps the CPU and Wi-Fi at full speed while a file transfer runs with
+         the screen off (FileTransfers.kt); held only during transfers. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Foreground service (keeps the TCP server + mDNS alive in the background) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
@@ -64,6 +68,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Share" any file from another app to send it to the computer. -->
+            <intent-filter android:label="Send to computer">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

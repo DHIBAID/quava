@@ -96,6 +96,8 @@ class QuavaService : Service() {
         )
 
         server = PairingServer(scope, this)
+        TransferNotifications(this).follow(scope, server.files.transfers)
+        ReceiveLocation.refresh(this)
         mdns = MdnsAdvertiser(this)
         ringController = RingController(this)
         hostNotificationManager = HostNotificationManager(this)
@@ -150,6 +152,15 @@ class QuavaService : Service() {
                     scope.launch(Dispatchers.IO) {
                         server.sendMediaControl(MediaControl(action, positionMs = positionMs))
                     }
+                }
+            }
+
+            ACTION_FILE_TRANSFER -> {
+                val id = intent.getLongExtra(EXTRA_TRANSFER_ID, -1L)
+                when (intent.getStringExtra(EXTRA_FILE_TRANSFER_ACTION)) {
+                    FILE_TRANSFER_PAUSE -> server.files.pause(id)
+                    FILE_TRANSFER_RESUME -> server.files.resume(id)
+                    FILE_TRANSFER_CANCEL -> server.files.cancel(id)
                 }
             }
 
@@ -430,6 +441,13 @@ class QuavaService : Service() {
         const val EXTRA_MEDIA_ACTION = "MEDIA_ACTION"
         const val EXTRA_MEDIA_POSITION_MS = "MEDIA_POSITION_MS"
         const val EXTRA_OPEN_MEDIA = "OPEN_MEDIA"
+        const val EXTRA_OPEN_FILES = "OPEN_FILES"
+        const val ACTION_FILE_TRANSFER = "com.dhibaid.quava.FILE_TRANSFER"
+        const val EXTRA_TRANSFER_ID = "TRANSFER_ID"
+        const val EXTRA_FILE_TRANSFER_ACTION = "FILE_TRANSFER_ACTION"
+        const val FILE_TRANSFER_PAUSE = "pause"
+        const val FILE_TRANSFER_RESUME = "resume"
+        const val FILE_TRANSFER_CANCEL = "cancel"
 
         private const val TAG = "QuavaRing"
         private const val ACTION_STOP_RING = "com.dhibaid.quava.STOP_RING"

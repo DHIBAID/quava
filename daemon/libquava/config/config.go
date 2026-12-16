@@ -38,6 +38,10 @@ type file struct {
 	InputAuto        map[string]bool                      `yaml:"input_auto,omitempty"`
 	AutoConnectOff   map[string]bool                      `yaml:"auto_connect_off,omitempty"`
 	SSHAllowed       map[string]bool                      `yaml:"ssh_allowed,omitempty"`
+	AutoAcceptFT     map[string]bool                      `yaml:"auto_accept_ft,omitempty"`
+	BrowseAllowed    map[string]bool                      `yaml:"browse_allowed,omitempty"`
+	FileTransferDir  string                               `yaml:"file_transfer_dir,omitempty"`
+	PhoneMountDir    string                               `yaml:"phone_mount_dir,omitempty"`
 	NotifFilters     models.NotificationFilters           `yaml:"notification_filters,omitempty"`
 }
 
@@ -105,6 +109,12 @@ func Open(storageDir string) (*Store, error) {
 		}
 		if store.data.SSHAllowed == nil {
 			store.data.SSHAllowed = map[string]bool{}
+		}
+		if store.data.BrowseAllowed == nil {
+			store.data.BrowseAllowed = map[string]bool{}
+		}
+		if store.data.AutoAcceptFT == nil {
+			store.data.AutoAcceptFT = map[string]bool{}
 		}
 
 		return store, nil
@@ -279,6 +289,8 @@ func (s *Store) RemoveDevice(deviceID string) error {
 	delete(s.data.InputAuto, deviceID)
 	delete(s.data.AutoConnectOff, deviceID)
 	delete(s.data.SSHAllowed, deviceID)
+	delete(s.data.AutoAcceptFT, deviceID)
+	delete(s.data.BrowseAllowed, deviceID)
 	return nil
 }
 
@@ -363,6 +375,143 @@ func (s *Store) SetSSHAllowed(deviceID string, enabled bool) error {
 	}
 
 	s.data.SSHAllowed[deviceID] = enabled
+	return nil
+}
+
+// AutoAcceptFT reports whether a file pushed by the peer is written to disk
+// without asking a human to accept it first. It defaults to false: an
+// incoming push needs explicit confirmation until a device is trusted with
+// it, the same posture as SSHAllowed.
+func (s *Store) AutoAcceptFT(deviceID string) bool {
+	if s == nil {
+		return false
+	}
+
+	return s.data.AutoAcceptFT[strings.ToLower(strings.TrimSpace(deviceID))]
+}
+
+// SetAutoAcceptFT remembers whether pushes from a paired peer are accepted
+// automatically. Call Save to persist it.
+func (s *Store) SetAutoAcceptFT(deviceID string, enabled bool) error {
+	deviceID = strings.ToLower(strings.TrimSpace(deviceID))
+	if deviceID == "" {
+		return errors.New("config: paired device has no device ID")
+	}
+
+	if _, ok := s.data.Devices[deviceID]; !ok {
+		return fmt.Errorf("config: device %q is not paired", deviceID)
+	}
+
+	if s.data.AutoAcceptFT == nil {
+		s.data.AutoAcceptFT = map[string]bool{}
+	}
+
+	s.data.AutoAcceptFT[deviceID] = enabled
+	return nil
+}
+
+// BrowseAllowed reports whether the peer's file explorer may browse and
+// change this computer's files, with this user's own permissions. It
+// defaults to false: like SSH, it reaches everything this user can, so a
+// device must be trusted with it explicitly.
+func (s *Store) BrowseAllowed(deviceID string) bool {
+	if s == nil {
+		return false
+	}
+
+	return s.data.BrowseAllowed[strings.ToLower(strings.TrimSpace(deviceID))]
+}
+
+// SetBrowseAllowed remembers whether a paired peer may browse this computer.
+// Call Save to persist it.
+func (s *Store) SetBrowseAllowed(deviceID string, enabled bool) error {
+	deviceID = strings.ToLower(strings.TrimSpace(deviceID))
+	if deviceID == "" {
+		return errors.New("config: paired device has no device ID")
+	}
+
+	if _, ok := s.data.Devices[deviceID]; !ok {
+		return fmt.Errorf("config: device %q is not paired", deviceID)
+	}
+
+	if s.data.BrowseAllowed == nil {
+		s.data.BrowseAllowed = map[string]bool{}
+	}
+
+	s.data.BrowseAllowed[deviceID] = enabled
+	return nil
+}
+
+// PhoneMountDir is the folder phones' shared folders are mounted in, one
+// folder per phone. An unset value is the default, ~/Phones. It must be a
+// folder this user owns; the daemon runs unprivileged, so a place like /mnt
+// only works once the user has created and handed over a folder there.
+func (s *Store) PhoneMountDir() string {
+	if s == nil {
+		return ""
+	}
+	if dir := strings.TrimSpace(s.data.PhoneMountDir); dir != "" {
+		return dir
+	}
+	return DefaultPhoneMountDir()
+}
+
+// DefaultPhoneMountDir is ~/Phones: under the home folder, because file
+// managers list FUSE mounts in their sidebar only there (or under /media).
+func DefaultPhoneMountDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Phones")
+}
+
+// SetPhoneMountDir changes where phones are mounted; empty means the
+// default. Call Save to persist it.
+func (s *Store) SetPhoneMountDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir != "" && !filepath.IsAbs(dir) {
+		return fmt.Errorf("config: phone mount folder must be an absolute path: %q", dir)
+	}
+	if dir != "" {
+		dir = filepath.Clean(dir)
+	}
+	if dir == DefaultPhoneMountDir() {
+		dir = ""
+	}
+	s.data.PhoneMountDir = dir
+	return nil
+}
+
+// FileTransferDir returns the directory pushed files are written to. An
+// unset value resolves to ~/quava.
+func (s *Store) FileTransferDir() string {
+	if s == nil {
+		return ""
+	}
+
+	if dir := strings.TrimSpace(s.data.FileTransferDir); dir != "" {
+		return dir
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "quava")
+}
+
+// SetFileTransferDir changes the directory pushed files are written to. An
+// empty value resets it to the default (~/quava). Call Save to persist it.
+func (s *Store) SetFileTransferDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir != "" && !filepath.IsAbs(dir) {
+		return fmt.Errorf("config: file transfer directory must be an absolute path: %q", dir)
+	}
+	if dir != "" {
+		dir = filepath.Clean(dir)
+	}
+	s.data.FileTransferDir = dir
 	return nil
 }
 
@@ -511,6 +660,22 @@ func validateConfig(data file) error {
 		}
 		if _, ok := data.Devices[id]; !ok {
 			return fmt.Errorf("ssh setting references unknown device %q", id)
+		}
+	}
+	for id := range data.AutoAcceptFT {
+		if strings.ToLower(strings.TrimSpace(id)) != id {
+			return fmt.Errorf("invalid auto-accept-ft setting for device %q", id)
+		}
+		if _, ok := data.Devices[id]; !ok {
+			return fmt.Errorf("auto-accept-ft setting references unknown device %q", id)
+		}
+	}
+	for id := range data.BrowseAllowed {
+		if strings.ToLower(strings.TrimSpace(id)) != id {
+			return fmt.Errorf("invalid browse setting for device %q", id)
+		}
+		if _, ok := data.Devices[id]; !ok {
+			return fmt.Errorf("browse setting references unknown device %q", id)
 		}
 	}
 	return nil

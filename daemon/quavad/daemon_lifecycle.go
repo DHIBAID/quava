@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	clip "golang.design/x/clipboard"
 
 	"libquava/discovery"
+	quavaft "libquava/file-transfer"
 	"libquava/inputs"
 	"libquava/media"
 	lq "libquava/models"
@@ -270,6 +273,65 @@ func (d *Daemon) runSession(ctx context.Context, identity lq.IdentityFile, peer 
 			}
 			return d.sshService.OpenTunnel(sshCtx, req.ClientPublicKey)
 		})
+
+		active.SetFTOpenHandler(func(_ context.Context, _ session.FTOpenRequest) error {
+			if d.fileTransferService() == nil {
+				return errors.New("file transfer is unavailable")
+			}
+			return nil
+		})
+
+		active.SetFTPushHandler(func(_ context.Context, req session.FTPushRequest) (session.FTIncomingFile, error) {
+			d.mu.Lock()
+			service := d.ftService
+			autoAccept := d.store.AutoAcceptFT(peer.PeerDeviceID)
+			browseAllowed := d.store.BrowseAllowed(peer.PeerDeviceID)
+			d.mu.Unlock()
+			if service == nil {
+				return nil, errors.New("file transfer is unavailable")
+			}
+			// An upload from the phone's explorer names its folder. A phone
+			// allowed to browse can already change any file this user can,
+			// so it needs no separate auto-accept; any other phone's push
+			// still lands in the file-transfer folder or not at all.
+			if req.Directory != "" {
+				if !browseAllowed {
+					log.Printf("file transfer: declined upload of %q to %s from %s: browsing is off", req.Filename, req.Directory, peer.PeerDeviceID)
+					return nil, errors.New("browsing this computer is off for this phone")
+				}
+				dir, err := quavaft.HostDirectory(req.Directory)
+				if err != nil {
+					return nil, err
+				}
+				incoming, err := (&quavaft.Service{Directory: dir}).OpenIncoming(req.Filename, req.Size)
+				if err != nil {
+					log.Printf("file transfer: cannot accept upload %q into %s from %s: %v", req.Filename, dir, peer.PeerDeviceID, err)
+					return nil, err
+				}
+				return incoming, nil
+			}
+			if !autoAccept {
+				// Interactive accept/reject isn't wired up yet - see the
+				// "Accept policy" paragraph of docs/protocol.md's File
+				// transfer section.
+				log.Printf("file transfer: declined %q (%d bytes) from %s: auto-accept is off", req.Filename, req.Size, peer.PeerDeviceID)
+				return nil, errors.New("file transfer requires accepting on the host, which isn't supported yet - enable auto-accept for this device")
+			}
+			incoming, err := service.OpenIncoming(req.Filename, req.Size)
+			if err != nil {
+				log.Printf("file transfer: cannot accept %q from %s: %v", req.Filename, peer.PeerDeviceID, err)
+				return nil, err
+			}
+			return incoming, nil
+		})
+
+		active.SetFTObserver(func(event session.FTEvent) {
+			d.transfers.observe(peer.PeerDeviceID, peer.PeerDeviceName, event)
+		})
+
+		active.SetBrowseHandler(func(ctx context.Context, req session.BrowseRequest) session.BrowseReply {
+			return d.answerBrowse(ctx, peer.PeerDeviceID, active, req)
+		})
 	}, func(active *session.Session) {
 		log.Printf("session: %s connected from %s", peer.PeerDeviceID, active.RemoteAddr())
 		d.mu.Lock()
@@ -283,7 +345,9 @@ func (d *Daemon) runSession(ctx context.Context, identity lq.IdentityFile, peer 
 			d.inputEnabled[peer.PeerDeviceID] = true
 		}
 		d.mu.Unlock()
+		d.startBrowse(peer.PeerDeviceID, peer.PeerDeviceName, active)
 	}, func(cause error) {
+		d.stopBrowse(peer.PeerDeviceID)
 		if cause != nil && !errors.Is(cause, context.Canceled) {
 			log.Printf("session: %s unavailable, will retry: %v", peer.PeerDeviceID, cause)
 		}
@@ -348,6 +412,9 @@ func (d *Daemon) resetRemoteInput() error {
 }
 
 func (d *Daemon) clearSession(id string) {
+	// A session cancelled from here (disconnect, unpair, shutdown) never
+	// reaches the lost-connection callback, so unmount here as well.
+	d.stopBrowse(id)
 	d.mu.Lock()
 	delete(d.sessions, id)
 	wasInputOwner := d.inputOwner == id
@@ -445,6 +512,92 @@ func (d *Daemon) setSSHAllowed(req models.Request, enc *json.Encoder, enabled bo
 		return
 	}
 	_ = enc.Encode(models.Response{})
+}
+
+// setAutoAcceptFT remembers whether files a paired phone pushes are accepted
+// without asking. Like SSH access, it is checked fresh on every push.
+func (d *Daemon) setAutoAcceptFT(req models.Request, enc *json.Encoder, enabled bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	previous := d.store.AutoAcceptFT(req.PeerDeviceID)
+	if err := d.store.SetAutoAcceptFT(req.PeerDeviceID, enabled); err != nil {
+		_ = enc.Encode(models.Response{Error: err.Error()})
+		return
+	}
+	if err := d.store.Save(); err != nil {
+		// Pushes read it under d.mu, held throughout, so none saw the
+		// change that is now undone.
+		_ = d.store.SetAutoAcceptFT(req.PeerDeviceID, previous)
+		_ = enc.Encode(models.Response{Error: err.Error()})
+		return
+	}
+	_ = enc.Encode(models.Response{})
+}
+
+// filePush starts sending local files to a connected phone, one after
+// another, and replies once they are queued, not when they finish: a large
+// file outlasts any IPC reply deadline, and both apps show the progress.
+// Outcomes are logged.
+func (d *Daemon) filePush(req models.Request, enc *json.Encoder) {
+	paths := req.Paths
+	if req.Path != "" {
+		paths = append([]string{req.Path}, paths...)
+	}
+	if len(paths) == 0 {
+		_ = enc.Encode(models.Response{Error: "file-push needs a path"})
+		return
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			_ = enc.Encode(models.Response{Error: "file-push needs absolute paths"})
+			return
+		}
+		if info, err := os.Stat(path); err != nil {
+			_ = enc.Encode(models.Response{Error: err.Error()})
+			return
+		} else if !info.Mode().IsRegular() {
+			_ = enc.Encode(models.Response{Error: path + " is not a regular file"})
+			return
+		}
+	}
+
+	d.mu.Lock()
+	var active *session.Session
+	if managed := d.sessions[req.PeerDeviceID]; managed != nil {
+		active = managed.Active
+	}
+	d.mu.Unlock()
+
+	if active == nil {
+		_ = enc.Encode(models.Response{Error: "no active session; use connect first"})
+		return
+	}
+
+	go func() {
+		for _, path := range paths {
+			if err := d.pushWhenIdle(active, path); err != nil {
+				log.Printf("file transfer: push %s to %s failed: %v", path, req.PeerDeviceID, err)
+			}
+		}
+	}()
+	_ = enc.Encode(models.Response{})
+}
+
+// pushWhenIdle pushes one file, first waiting out a transfer that is
+// already running on the session (the protocol moves one at a time).
+func (d *Daemon) pushWhenIdle(active *session.Session, path string) error {
+	for {
+		err := active.PushFile(d.ctx, path)
+		if !errors.Is(err, session.ErrFileTransferBusy) {
+			return err
+		}
+		select {
+		case <-d.ctx.Done():
+			return d.ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // forgetDevice ends any session with the device, then removes its trust record

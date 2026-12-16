@@ -15,6 +15,7 @@ import com.dhibaid.quava.service.DeviceStatus
 import com.dhibaid.quava.service.DeviceStatusCollector
 import com.dhibaid.quava.service.NotificationTransport
 import com.dhibaid.quava.service.QuavaService
+import com.dhibaid.quava.service.FileTransfers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +120,20 @@ class PairingServer(
     private val remoteInputDispatcher = RemoteInputDispatcher(scope, protocol) {
         synchronized(lock) { activeSession }
     }
+
+    /** Answers the computer browsing the folders this phone shares. */
+    private val browse = com.dhibaid.quava.service.BrowseServer(context, scope, protocol)
+
+    /** This phone's file explorer, browsing the computer. */
+    val computerFiles = com.dhibaid.quava.service.ComputerBrowser(protocol) { synchronized(lock) { activeSession } }
+
+    /** Files pushed to and from the computer. */
+    val files = FileTransfers(
+        context = context,
+        scope = scope,
+        protocol = protocol,
+        session = { synchronized(lock) { activeSession } },
+    )
 
     /** Shown until Android 17+ local network access is granted. */
     fun waitingForLocalNetworkAccess() {
@@ -324,12 +339,20 @@ class PairingServer(
                         listener?.invoke(reason)
                     }
                 },
+                fileTransfers = files.peer,
+                browse = browse,
             )
         } finally {
             // A replacement connection may already be active when an older
             // session finishes. Do not let the old cleanup erase it.
             statusJob?.cancel()
             callStateWatcher.stop()
+            val wasActive = synchronized(lock) { activeSession === session }
+            // File-transfer state belongs to whichever session is current.
+            if (wasActive) {
+                files.onSessionEnded()
+                browse.onSessionEnded()
+            }
             val closedListener = synchronized(lock) {
                 if (activeSession === session) activeSession = null
                 val listener = if (sshTunnelId != null) sshClosedListener else null
@@ -354,6 +377,8 @@ class PairingServer(
 
             // The collector says when something moved; the timer is only a safety net.
             statusCollector.start { changed.trySend(Unit) }
+            // Sharing a folder, or stopping, has the computer mount or unmount it.
+            val sharing = launch { com.dhibaid.quava.service.BrowseFolders.state.collect { changed.trySend(Unit) } }
             try {
                 while (isActive && !session.socket.isClosed) {
                     val current = statusCollector.snapshot()
@@ -372,6 +397,7 @@ class PairingServer(
                     delay(STATUS_SETTLE_MS)
                 }
             } finally {
+                sharing.cancel()
                 statusCollector.stop()
             }
         }

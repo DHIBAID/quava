@@ -28,6 +28,13 @@ export function Artwork(artURL: string): $CancellablePromise<string> {
 }
 
 /**
+ * OpenPath opens a received file in the desktop's default app for it.
+ */
+export function OpenPath(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1634917526, path);
+}
+
+/**
  * PairFinish sends the user's answer to the code shown by PairStart and
  * waits for the daemon to finish (or abandon) pairing.
  */

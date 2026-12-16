@@ -8,7 +8,11 @@ import { Create as $Create } from "@wailsio/runtime";
 
 function configure() {
     Object.freeze(Object.assign($Create.Events, {
+        "files-dropped": $$createType0,
     }));
 }
+
+// Private type creation functions
+const $$createType0 = $Create.Array($Create.Any);
 
 configure();
