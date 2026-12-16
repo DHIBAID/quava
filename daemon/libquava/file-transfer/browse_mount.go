@@ -18,17 +18,12 @@ import (
 	"libquava/protocol"
 )
 
-// PhoneMount is one phone's shared folders, mounted.
 type PhoneMount struct {
-	Dir    string
-	server *fuse.Server
-	// created is set when Quava made Dir, so only then is it removed again;
-	// a folder the user made stays.
+	Dir     string
+	server  *fuse.Server
 	created bool
 }
 
-// MountDir is where a phone with this name is mounted inside parent (by
-// default ~/Phones; see config.PhoneMountDir).
 func MountDir(parent, phoneName string) (string, error) {
 	if !filepath.IsAbs(parent) {
 		return "", fmt.Errorf("filetransfer: mount folder %q is not an absolute path", parent)
@@ -36,8 +31,6 @@ func MountDir(parent, phoneName string) (string, error) {
 	return filepath.Join(parent, sanitizePhoneName(phoneName)), nil
 }
 
-// CheckMountParent makes sure phones can be mounted inside dir: it exists,
-// or can be made, and this user can create folders in it.
 func CheckMountParent(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("can't create %s: %w%s", dir, errors.Unwrap(err), ownHint(dir))
@@ -49,15 +42,10 @@ func CheckMountParent(dir string) error {
 	return os.Remove(probe)
 }
 
-// ownHint says how to hand a system folder to this user, which quavad -
-// running unprivileged - can't do itself.
 func ownHint(dir string) string {
 	return fmt.Sprintf("; to use it, run: sudo mkdir -p %q && sudo chown \"$USER\" %q", dir, dir)
 }
 
-// MountPhone mounts the phone's shared folders at dir, creating it. A dir
-// left mounted by a daemon that crashed is cleared first; a dir holding
-// files of the user's own is refused rather than hidden under the mount.
 func MountPhone(dir, phoneName string, client BrowseClient) (*PhoneMount, error) {
 	clearStaleMount(dir)
 	_, statErr := os.Lstat(dir)
@@ -85,8 +73,6 @@ func MountPhone(dir, phoneName string, client BrowseClient) (*PhoneMount, error)
 			Name:          "quava",
 			MaxWrite:      protocol.BrowseChunkSize,
 			DisableXAttrs: true,
-			// Many files are listed and opened at once by file managers
-			// making thumbnails; each waits on the phone, not on CPU.
 			MaxBackground: 32,
 		},
 	})
@@ -100,13 +86,8 @@ func MountPhone(dir, phoneName string, client BrowseClient) (*PhoneMount, error)
 	return &PhoneMount{Dir: dir, server: server, created: created}, nil
 }
 
-// unmountTimeout bounds each way of unmounting: the normal one, then each
-// lazy fallback.
 const unmountTimeout = 5 * time.Second
 
-// Unmount takes the folder away. If something still has a file open in it,
-// it is detached lazily, the way a pulled USB stick would be. An error means
-// the folder is still mounted, and Unmount can be tried again.
 func (m *PhoneMount) Unmount() error {
 	if m == nil {
 		return nil
@@ -131,8 +112,6 @@ func (m *PhoneMount) Unmount() error {
 	return nil
 }
 
-// clearStaleMount unmounts dir if a previous daemon left it mounted: stat on a
-// dead FUSE mount fails with ENOTCONN.
 func clearStaleMount(dir string) {
 	if _, err := os.Stat(dir); err != nil && errors.Is(err, syscall.ENOTCONN) {
 		log.Printf("filetransfer: clearing a stale mount at %s", dir)
@@ -142,8 +121,6 @@ func clearStaleMount(dir string) {
 	}
 }
 
-// lazyUnmount detaches dir with fusermount, each attempt bounded so a stuck
-// helper can't hang the caller.
 func lazyUnmount(dir string) error {
 	var errs []error
 	for _, tool := range []string{"fusermount3", "fusermount"} {

@@ -1,10 +1,5 @@
 package filetransfer
 
-// Being browsed: the phone's file explorer reading and changing this
-// computer's files, with the daemon user's own permissions. Paths are
-// absolute paths on this computer. Whether a phone may do this at all is
-// the daemon's call (config.BrowseAllowed); these only carry it out.
-
 import (
 	"errors"
 	"io/fs"
@@ -17,8 +12,6 @@ import (
 	"libquava/models"
 )
 
-// HostRoots is where the explorer starts: the home folder, then the whole
-// filesystem.
 func HostRoots() []models.BrowseEntry {
 	roots := []models.BrowseEntry{}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -34,8 +27,6 @@ func HostRoots() []models.BrowseEntry {
 	return roots
 }
 
-// HostList lists a folder, folders first, then by name. Entries the user
-// cannot stat (a dangling link, say) are still listed, by name.
 func HostList(path string) ([]models.BrowseEntry, error) {
 	path, err := hostPath(path)
 	if err != nil {
@@ -62,8 +53,6 @@ func HostList(path string) ([]models.BrowseEntry, error) {
 	return entries, nil
 }
 
-// HostStat describes one file or folder. Links are followed, so a link to a
-// folder opens like a folder.
 func HostStat(path string) (models.BrowseEntry, error) {
 	path, err := hostPath(path)
 	if err != nil {
@@ -83,7 +72,6 @@ func HostStat(path string) (models.BrowseEntry, error) {
 	}, nil
 }
 
-// HostMkdir makes a folder.
 func HostMkdir(path string) error {
 	path, err := hostPath(path)
 	if err != nil {
@@ -92,8 +80,6 @@ func HostMkdir(path string) error {
 	return hostError(os.Mkdir(path, 0o755))
 }
 
-// HostDelete deletes a file, or a folder: an empty one, or with everything
-// in it when recursive.
 func HostDelete(path string, recursive bool) error {
 	path, err := hostPath(path)
 	if err != nil {
@@ -103,9 +89,6 @@ func HostDelete(path string, recursive bool) error {
 	if err != nil {
 		return hostError(err)
 	}
-	// A link as the last component is removed itself, never what it points
-	// to. Anything else is compared by identity, not by name: through a
-	// linked ancestor the home folder or / has other names too.
 	if link.Mode()&fs.ModeSymlink == 0 {
 		if info, err := os.Stat(path); err == nil {
 			if root, err := os.Stat("/"); err == nil && os.SameFile(info, root) {
@@ -124,9 +107,6 @@ func HostDelete(path string, recursive bool) error {
 	return hostError(os.Remove(path))
 }
 
-// HostRename moves a file or folder. Unlike a mounted disk it refuses to
-// replace something already at the target: from a phone, that is far more
-// likely a slip than a wish.
 func HostRename(path, target string) error {
 	path, err := hostPath(path)
 	if err != nil {
@@ -136,7 +116,6 @@ func HostRename(path, target string) error {
 	if err != nil {
 		return err
 	}
-	// Atomic, so a file created at target meanwhile is not replaced either.
 	if err := models.RenameNoReplace(path, target); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return &models.BrowseError{Code: models.BrowseErrExists, Reason: filepath.Base(target) + " already exists"}
@@ -146,7 +125,6 @@ func HostRename(path, target string) error {
 	return nil
 }
 
-// HostFile checks that a path is a regular file, for sending to the phone.
 func HostFile(path string) (string, error) {
 	path, err := hostPath(path)
 	if err != nil {
@@ -162,9 +140,6 @@ func HostFile(path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", &models.BrowseError{Code: models.BrowseErrUnsupported, Reason: "not a regular file"}
 	}
-	// Stat passes a file this user can't read; opening it doesn't, and the
-	// phone should hear that now rather than wait for a download that
-	// never starts.
 	file, err := os.Open(path)
 	if err != nil {
 		return "", hostError(err)
@@ -173,8 +148,6 @@ func HostFile(path string) (string, error) {
 	return path, nil
 }
 
-// HostDirectory checks that a path is a folder this user can write into,
-// for an upload from the phone's explorer.
 func HostDirectory(path string) (string, error) {
 	path, err := hostPath(path)
 	if err != nil {
@@ -197,8 +170,6 @@ func hostPath(path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-// hostError turns a filesystem error into a browse error with a code the
-// phone can act on.
 func hostError(err error) error {
 	if err == nil {
 		return nil

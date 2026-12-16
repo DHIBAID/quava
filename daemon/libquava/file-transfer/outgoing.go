@@ -8,10 +8,6 @@ import (
 	"path/filepath"
 )
 
-// OpenOutgoing opens a local file to push, reporting the fields an
-// FTFilePush announcement needs: its basename (never the full path, which
-// may reveal local directory structure the peer has no business seeing),
-// size, and a best-effort MIME type guessed from its extension.
 func OpenOutgoing(path string) (*models.OutgoingFile, error) {
 	file, err := os.Open(path)
 	if err != nil {

@@ -11,8 +11,6 @@ type Service struct {
 	Directory string
 }
 
-// NewService opens the file-transfer root directory, creating it if it does
-// not exist yet.
 func NewService(dir string) (*Service, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -28,9 +26,6 @@ func NewService(dir string) (*Service, error) {
 	}, nil
 }
 
-// CheckWritable makes sure files can be created in the directory: creating
-// it can succeed, or it can already exist, without this user being allowed
-// to write into it.
 func (s *Service) CheckWritable() error {
 	probe, err := os.CreateTemp(s.Directory, ".quava-check-*")
 	if err != nil {

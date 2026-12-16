@@ -23,11 +23,6 @@ func (s *Service) OpenIncoming(filename string, size int64) (*models.IncomingFil
 		return nil, err
 	}
 
-	// The staging file gets a unique hidden name of its own, created
-	// exclusively, so it never shares a name with a final file or with
-	// another transfer's staging file, in this session or another. Picking
-	// the final name only predicts it: Finalize publishes without replacing
-	// and moves on to the next free name if this one was taken meanwhile.
 	temp, err := os.CreateTemp(s.Directory, ".quava-*.part")
 	if err != nil {
 		return nil, fmt.Errorf("filetransfer: create %s: %w", finalPath, err)

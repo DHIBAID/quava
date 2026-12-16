@@ -1,9 +1,3 @@
-// Browsing: mounting the folders a phone shares as a FUSE folder on
-// this computer, so they show up in any file manager or terminal. Every
-// filesystem call becomes one browse request on the phone's session (see
-// protocol.MessageFTFileOp); nothing is cached here beyond the kernel's own
-// short attribute and entry caches.
-
 package filetransfer
 
 import (
@@ -22,7 +16,6 @@ import (
 	"libquava/protocol"
 )
 
-// BrowseClient is the phone end, satisfied by *session.Session.
 type BrowseClient interface {
 	BrowseRoots(ctx context.Context) ([]models.BrowseEntry, error)
 	BrowseList(ctx context.Context, path string) ([]models.BrowseEntry, error)
@@ -38,11 +31,8 @@ type BrowseClient interface {
 	BrowseTruncate(ctx context.Context, path string, size int64) error
 }
 
-// browseCacheTimeout is how long the kernel may trust a name or size before
-// asking again. Short, because the phone's own apps change files too.
 const browseCacheTimeout = time.Second
 
-// browseReadParallelism is how many chunk reads one kernel read fans out to.
 const browseReadParallelism = 4
 
 type browseFS struct {
@@ -51,8 +41,6 @@ type browseFS struct {
 	gid    uint32
 }
 
-// node is one file or folder. Its path is not stored: go-fuse keeps the
-// tree, so the path is always where the node is now, even after a rename.
 type browseNode struct {
 	fs.Inode
 	pfs *browseFS
@@ -71,7 +59,6 @@ var (
 	_ fs.NodeRenamer   = (*browseNode)(nil)
 )
 
-// phonePath is the node's path in the phone's namespace: "/<root>/...".
 func (n *browseNode) phonePath() string {
 	return "/" + n.Path(nil)
 }
@@ -140,9 +127,6 @@ func (n *browseNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.Att
 	return 0
 }
 
-// Setattr handles truncation. Mode, owner and time changes are accepted and
-// ignored: the phone's storage has no such bits, and refusing them breaks
-// ordinary copies (cp -p, file managers keeping timestamps).
 func (n *browseNode) Setattr(ctx context.Context, _ fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.IsRoot() {
 		return syscall.EROFS
@@ -196,7 +180,7 @@ func (n *browseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uin
 
 func (n *browseNode) Create(ctx context.Context, name string, _ uint32, _ uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	if n.IsRoot() {
-		return nil, nil, 0, syscall.EROFS // only the phone decides what it shares
+		return nil, nil, 0, syscall.EROFS
 	}
 	path := n.childPath(name)
 	handle, err := n.pfs.client.BrowseCreate(ctx, path)
@@ -248,16 +232,12 @@ func (n *browseNode) Rename(ctx context.Context, name string, newParent fs.Inode
 	if flags&renameExchange != 0 {
 		return syscall.ENOTSUP
 	}
-	// The protocol's rename always replaces, and checking the target first
-	// would race the phone creating it. EINVAL is how rename(2) says the
-	// filesystem doesn't support a flag; callers like mv then fall back.
 	if flags&renameNoReplace != 0 {
 		return syscall.EINVAL
 	}
 	return browseErrno(n.pfs.client.BrowseRename(ctx, n.childPath(name), target.childPath(newName)))
 }
 
-// file is one open handle on the phone.
 type browseFile struct {
 	client BrowseClient
 	handle uint64
@@ -271,8 +251,6 @@ var (
 	_ fs.FileFlusher  = (*browseFile)(nil)
 )
 
-// Read fans a kernel read (up to 128 KiB) out into chunk-sized requests,
-// a few at a time, and stops at the first short chunk: the end of the file.
 func (f *browseFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
 	chunks := (len(dest) + protocol.BrowseChunkSize - 1) / protocol.BrowseChunkSize
 	results := make([][]byte, chunks)
@@ -296,7 +274,7 @@ func (f *browseFile) Read(ctx context.Context, dest []byte, off int64) (fuse.Rea
 	for i := range results {
 		if errs[i] != nil {
 			if n > 0 {
-				break // what came before the failure is still good
+				break
 			}
 			return nil, browseErrno(errs[i])
 		}
@@ -321,7 +299,7 @@ func (f *browseFile) Write(ctx context.Context, data []byte, off int64) (uint32,
 		}
 		written += n
 		if n < len(chunk) {
-			break // the phone stopped short: report what it took
+			break
 		}
 	}
 	return uint32(written), 0
@@ -331,7 +309,6 @@ func (f *browseFile) Flush(context.Context) syscall.Errno { return 0 }
 
 func (f *browseFile) Release(context.Context) syscall.Errno {
 	f.once.Do(func() {
-		// The handle must go even if whoever closed the file has moved on.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = f.client.BrowseClose(ctx, f.handle)
@@ -339,7 +316,6 @@ func (f *browseFile) Release(context.Context) syscall.Errno {
 	return 0
 }
 
-// errno turns a browse failure into what the kernel should report.
 func browseErrno(err error) syscall.Errno {
 	if err == nil {
 		return 0
@@ -362,7 +338,7 @@ func browseErrno(err error) syscall.Errno {
 		case models.BrowseErrReadOnly:
 			return syscall.EROFS
 		case models.BrowseErrCrossFolder:
-			return syscall.EXDEV // mv falls back to copy and delete
+			return syscall.EXDEV
 		case models.BrowseErrUnsupported:
 			return syscall.ENOTSUP
 		case models.BrowseErrBusy:
@@ -376,7 +352,6 @@ func browseErrno(err error) syscall.Errno {
 	return syscall.EIO
 }
 
-// sanitizePhoneName makes a phone's name safe as one path component.
 func sanitizePhoneName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if r == '/' || r == 0 || r < 0x20 {
