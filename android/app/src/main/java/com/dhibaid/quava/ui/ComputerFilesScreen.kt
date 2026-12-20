@@ -108,6 +108,13 @@ fun ComputerFilesScreen(server: PairingServer, onBack: () -> Unit) {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     fun go(to: String) {
+        // Drop the old folder's rows now: until the new listing arrives they
+        // would act on paths in the new folder.
+        if (to != path) {
+            entries = emptyList()
+            error = null
+            loading = true
+        }
         path = to
         query = ""
     }

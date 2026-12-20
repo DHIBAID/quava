@@ -13,6 +13,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import com.dhibaid.quava.protocol.PairingProtocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -120,6 +121,15 @@ class FileTransfers internal constructor(
     /** Queued files cancelled before their turn. Guarded by [lock]. */
     private val skipped = mutableSetOf<Long>()
 
+    /** Pause and resume notices, written one at a time in the order they were given. */
+    private class PauseNotice(
+        val session: PairingProtocol.RuntimeSession,
+        val transferId: ByteArray,
+        val paused: Boolean
+    )
+
+    private val pauseNotices = Channel<PauseNotice>(Channel.UNLIMITED)
+
     private class Outgoing(
         val id: Long,
         val uri: Uri,
@@ -161,6 +171,12 @@ class FileTransfers internal constructor(
                 scope.launch(Dispatchers.IO) { push(next) }.join()
             }
         }
+        scope.launch(Dispatchers.IO) {
+            for (notice in pauseNotices) {
+                runCatching { protocol.sendFileTransferPause(notice.session, notice.transferId, notice.paused) }
+                    .onFailure { Log.w(TAG, "could not tell the computer about the pause", it) }
+            }
+        }
     }
 
     // ---- Controls -----------------------------------------------------------------
@@ -170,15 +186,14 @@ class FileTransfers internal constructor(
     fun resume(id: Long) = setPaused(id, false)
 
     private fun setPaused(id: Long, paused: Boolean) {
-        val run = synchronized(lock) { current?.takeIf { it.itemId == id } } ?: return
-        if (run.paused.value == paused) return
-        run.paused.value = paused
-        edit(id) { it.copy(paused = paused, pausedByPeer = false, bytesPerSecond = speedOnPause(id, paused)) }
-        val session = session() ?: return
-        scope.launch(Dispatchers.IO) {
-            runCatching { protocol.sendFileTransferPause(session, run.transferId, paused) }
-                .onFailure { Log.w(TAG, "could not tell the computer about the pause", it) }
+        // Changed and queued under the lock, so the notices leave in the order given.
+        synchronized(lock) {
+            val run = current?.takeIf { it.itemId == id } ?: return
+            if (run.paused.value == paused) return
+            run.paused.value = paused
+            session()?.let { pauseNotices.trySend(PauseNotice(it, run.transferId, paused)) }
         }
+        edit(id) { it.copy(paused = paused, pausedByPeer = false, bytesPerSecond = speedOnPause(id, paused)) }
     }
 
     /** Stops a queued or moving transfer. Whatever arrived of a received file is deleted. */
@@ -240,12 +255,20 @@ class FileTransfers internal constructor(
                     describe(uri)
                 } catch (e: Exception) {
                     Log.w(TAG, "cannot read $uri", e)
-                    add(FileTransfer(id, uri.lastPathSegment ?: "File", -1, TransferDirection.SEND, TransferStatus.FAILED,
-                        error = e.message ?: "Couldn't read this file"))
+                    add(
+                        FileTransfer(
+                            id, uri.lastPathSegment ?: "File", -1, TransferDirection.SEND, TransferStatus.FAILED,
+                            error = e.message ?: "Couldn't read this file"
+                        )
+                    )
                     continue
                 }
-                add(FileTransfer(id, source.name, source.size, TransferDirection.SEND, TransferStatus.QUEUED,
-                    mimeType = source.mimeType))
+                add(
+                    FileTransfer(
+                        id, source.name, source.size, TransferDirection.SEND, TransferStatus.QUEUED,
+                        mimeType = source.mimeType
+                    )
+                )
                 queue.send(Outgoing(id, uri, source.name, source.size, source.mimeType, directory))
             }
         }
@@ -280,7 +303,10 @@ class FileTransfers internal constructor(
             return
         }
 
-        var accepted = false
+        // Once the offer may have reached the computer it may hold a receive
+        // slot for it, whether or not its answer arrives; only an explicit
+        // refusal says it doesn't.
+        var offered = false
         try {
             edit(file.id) { it.copy(status = TransferStatus.ACTIVE) }
 
@@ -290,9 +316,12 @@ class FileTransfers internal constructor(
                 synchronized(lock) { open = true }
             }
 
+            offered = true
             val ack = protocol.pushFile(session, transferId, file.name, file.size, file.mimeType, file.directory)
-            if (!ack.ok) throw TransferRefused(ack.reason ?: "Your computer declined the file")
-            accepted = true
+            if (!ack.ok) {
+                offered = false
+                throw TransferRefused(ack.reason ?: "Your computer declined the file")
+            }
 
             var sent = 0L
             if (file.size > 0) {
@@ -306,7 +335,9 @@ class FileTransfers internal constructor(
                         suspend fun awaitOldest() {
                             val written = chunks.nextAck()
                             // The computer has already ended its side when it refuses a chunk.
-                            if (!written.ok) throw TransferRefused(written.reason ?: "Your computer stopped the transfer")
+                            if (!written.ok) throw TransferRefused(
+                                written.reason ?: "Your computer stopped the transfer"
+                            )
                             acked += inFlight.removeFirst()
                             // Progress counts what the computer has confirmed, not what left the phone.
                             progress(file.id, acked)
@@ -336,23 +367,28 @@ class FileTransfers internal constructor(
             if (sent != file.size) error("The file changed while it was being sent")
 
             edit(file.id) {
-                it.copy(status = TransferStatus.DONE, bytesDone = file.size, paused = false, bytesPerSecond = averageSpeed(file.id, file.size))
+                it.copy(
+                    status = TransferStatus.DONE,
+                    bytesDone = file.size,
+                    paused = false,
+                    bytesPerSecond = averageSpeed(file.id, file.size)
+                )
             }
         } catch (e: TimeoutCancellationException) {
             // A timeout is a CancellationException too, but it is a failure, not a cancel.
             Log.w(TAG, "sending ${file.name} timed out", e)
-            abandonOnComputer(accepted)
+            abandonOnComputer(offered)
             fail(file.id, "Your computer stopped answering")
         } catch (e: CancellationException) {
             val ending = synchronized(lock) { run.ending }
             if (ending == null) throw e // the service is shutting down
-            if (accepted && ending.tellComputer) abandonOnComputer(true)
+            if (offered && ending.tellComputer) abandonOnComputer(true)
             edit(file.id) {
                 it.copy(status = ending.status, error = ending.error, paused = false, pausedByPeer = false)
             }
         } catch (e: Exception) {
             Log.w(TAG, "sending ${file.name} failed", e)
-            abandonOnComputer(accepted && e !is TransferRefused)
+            abandonOnComputer(offered && e !is TransferRefused)
             fail(file.id, describeFailure(e))
         } finally {
             release(run)
@@ -362,7 +398,7 @@ class FileTransfers internal constructor(
     private fun release(run: Run) = synchronized(lock) { if (current === run) current = null }
 
     /**
-     * Once accepted, the computer holds a half-written file; ending the
+     * Once offered, the computer may hold a half-written file; ending the
      * subsystem is the only way to make it let go (there is no resume).
      */
     private fun abandonOnComputer(needed: Boolean) {
@@ -381,14 +417,15 @@ class FileTransfers internal constructor(
     private fun describe(uri: Uri): Source {
         var name: String? = null
         var size = -1L
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (nameColumn >= 0 && !cursor.isNull(nameColumn)) name = cursor.getString(nameColumn)
-                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn)
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameColumn >= 0 && !cursor.isNull(nameColumn)) name = cursor.getString(nameColumn)
+                    if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn)
+                }
             }
-        }
         // Some providers don't report a size; the file descriptor usually knows.
         if (size < 0) {
             size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
@@ -404,6 +441,7 @@ class FileTransfers internal constructor(
         override fun onOpen() = this@FileTransfers.onOpen()
         override fun onFilePush(transferId: ByteArray, name: String, size: Long, mimeType: String?) =
             this@FileTransfers.onFilePush(transferId, name, size, mimeType)
+
         override fun onWrite(transferId: ByteArray, chunk: ByteArray) = this@FileTransfers.onWrite(transferId, chunk)
         override fun onClose(reason: String) = this@FileTransfers.onClose(reason)
         override fun onPause(transferId: ByteArray, paused: Boolean) = this@FileTransfers.onPause(transferId, paused)
@@ -434,8 +472,7 @@ class FileTransfers internal constructor(
 
         // An empty file is complete as soon as it is accepted; no chunk follows.
         if (size == 0L) {
-            finishReceiving(id, file)
-            return null
+            return if (finishReceiving(id, file)) null else "the phone couldn't save the file"
         }
 
         val run = Run(id, transferId, TransferDirection.RECEIVE).also { it.file = file }
@@ -469,8 +506,21 @@ class FileTransfers internal constructor(
             return PairingProtocol.WriteResult.Written
         }
 
-        release(run)
-        return if (finishReceiving(run.itemId, file)) {
+        // Completion and cancellation claim the run the same way: whichever
+        // sets its ending first owns it. A finishing run stays current, so
+        // nothing else starts until it is saved.
+        val completing = synchronized(lock) {
+            (current === run && run.ending == null).also {
+                if (it) run.ending = Ending(TransferStatus.DONE, null, tellComputer = false)
+            }
+        }
+        if (!completing) return PairingProtocol.WriteResult.Stray("no active transfer")
+        val saved = try {
+            finishReceiving(run.itemId, file)
+        } finally {
+            release(run)
+        }
+        return if (saved) {
             PairingProtocol.WriteResult.Written
         } else {
             synchronized(lock) { open = false }
@@ -496,7 +546,13 @@ class FileTransfers internal constructor(
     private fun onPause(transferId: ByteArray, paused: Boolean) {
         val run = synchronized(lock) { current?.takeIf { it.transferId.contentEquals(transferId) } } ?: return
         run.paused.value = paused
-        edit(run.itemId) { it.copy(paused = paused, pausedByPeer = paused, bytesPerSecond = speedOnPause(run.itemId, paused)) }
+        edit(run.itemId) {
+            it.copy(
+                paused = paused,
+                pausedByPeer = paused,
+                bytesPerSecond = speedOnPause(run.itemId, paused)
+            )
+        }
     }
 
     /** The session is gone: whatever was moving never will. */
@@ -531,8 +587,12 @@ class FileTransfers internal constructor(
         _transfers.update { list -> list.filter { it.moving } }
     }
 
+    /** Keeps the newest [MAX_LISTED] finished rows; moving ones always stay. */
     private fun add(transfer: FileTransfer) {
-        _transfers.update { (listOf(transfer) + it).take(MAX_LISTED) }
+        _transfers.update { list ->
+            var finished = 0
+            (listOf(transfer) + list).filter { it.moving || ++finished <= MAX_LISTED }
+        }
     }
 
     private fun edit(id: Long, change: (FileTransfer) -> FileTransfer) {
@@ -591,7 +651,9 @@ class FileTransfers internal constructor(
 
     private fun speedOnPause(id: Long, paused: Boolean): Long {
         val done = _transfers.value.firstOrNull { it.id == id }?.bytesDone ?: 0L
-        synchronized(lock) { speeds.getOrPut(id) { Speed(System.currentTimeMillis()) }.pause(System.currentTimeMillis(), paused, done) }
+        synchronized(lock) {
+            speeds.getOrPut(id) { Speed(System.currentTimeMillis()) }.pause(System.currentTimeMillis(), paused, done)
+        }
         return if (paused) 0L else _transfers.value.firstOrNull { it.id == id }?.bytesPerSecond ?: 0L
     }
 
@@ -660,6 +722,7 @@ private class IncomingFile private constructor(
     val displayName: String,
     private val size: Long,
     private val document: Boolean = false,
+    private val appContext: Context? = null,
 ) {
     var written = 0L
         private set
@@ -686,14 +749,27 @@ private class IncomingFile private constructor(
             return Saved(name ?: displayName, uri)
         }
         if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val published =
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            check(published > 0) { "could not publish $displayName" }
             // MediaStore renames on a clash ("photo (1).jpg"); show the name it kept.
-            val name = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            // The file is saved by now: not knowing its name is no reason to fail.
+            val download: Uri = uri
+            val name = runCatching {
+                resolver.query(download, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull()
             return Saved(name ?: displayName, uri)
         }
-        check(partFile!!.renameTo(finalFile!!)) { "could not rename ${partFile.name}" }
-        return Saved(finalFile.name, null)
+        val part: File = partFile!!
+        val final: File = finalFile!!
+        check(part.renameTo(final)) { "could not rename ${part.name}" }
+        // App storage: shared through Quava's FileProvider so a viewer can open it.
+        val context: Context? = appContext
+        val shared = runCatching { FileProvider.getUriForFile(context!!, context.packageName + FILE_PROVIDER, final) }
+            .onFailure { Log.w("QuavaFiles", "no openable link for ${final.name}", it) }
+            .getOrNull()
+        return Saved(final.name, shared)
     }
 
     fun abort() {
@@ -711,7 +787,8 @@ private class IncomingFile private constructor(
             val resolver = context.contentResolver
 
             ReceiveLocation.writableFolder(context)?.let { tree ->
-                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                val parent =
+                    DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
                 val uri = DocumentsContract.createDocument(resolver, parent, mimeType, name)
                     ?: error("the folder refused a new file")
                 val output = try {
@@ -727,7 +804,10 @@ private class IncomingFile private constructor(
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/${FileTransfers.FOLDER}")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_DOWNLOADS}/${FileTransfers.FOLDER}"
+                    )
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -754,8 +834,20 @@ private class IncomingFile private constructor(
                 n++
             }
             val part = File(dir, final.name + ".part")
-            return IncomingFile(resolver, null, part, final, part.outputStream(), final.name, size)
+            return IncomingFile(
+                resolver,
+                null,
+                part,
+                final,
+                part.outputStream(),
+                final.name,
+                size,
+                appContext = context.applicationContext
+            )
         }
+
+        /** Appended to the package name; matches the provider in the manifest. */
+        const val FILE_PROVIDER = ".files"
     }
 }
 
