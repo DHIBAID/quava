@@ -39,6 +39,7 @@ class QuavaService : Service() {
     private lateinit var clipboardService: ClipboardService
     private lateinit var hostNotificationManager: HostNotificationManager
     private lateinit var hostMediaNotification: HostMediaNotification
+    private lateinit var transferNotifications: TransferNotifications
 
     private val ringTimeoutHandler = Handler(Looper.getMainLooper())
 
@@ -96,7 +97,7 @@ class QuavaService : Service() {
         )
 
         server = PairingServer(scope, this)
-        TransferNotifications(this).follow(scope, server.files.transfers)
+        transferNotifications = TransferNotifications(this).also { it.follow(scope, server.files.transfers) }
         ReceiveLocation.refresh(this)
         mdns = MdnsAdvertiser(this)
         ringController = RingController(this)
@@ -322,6 +323,9 @@ class QuavaService : Service() {
         }
 
         scope.cancel()
+        // Transfer IDs restart with the next service; a left-over Pause or
+        // Cancel must not reach a different transfer that reuses its ID.
+        if (::transferNotifications.isInitialized) transferNotifications.clearInFlight()
         NotificationTransport.sender = null
         NotificationTransport.dismissSender = null
         super.onDestroy()

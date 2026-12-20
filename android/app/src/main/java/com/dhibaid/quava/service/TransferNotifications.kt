@@ -1,5 +1,6 @@
 package com.dhibaid.quava.service
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,6 +38,23 @@ internal class TransferNotifications(private val context: Context) {
                 NotificationChannel(DONE_CHANNEL, "Finished file transfers", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
+        // Left over from a service that was killed: their transfers are gone.
+        clearInFlight()
+    }
+
+    /**
+     * Removes progress notifications. Their Pause and Cancel buttons name a
+     * transfer by an ID that the next service hands out again.
+     */
+    fun clearInFlight() {
+        runCatching {
+            for (active in manager.activeNotifications) {
+                if (active.tag == TAG && active.notification.flags and Notification.FLAG_ONGOING_EVENT != 0) {
+                    manager.cancel(TAG, active.id)
+                }
+            }
+        }
+        shown.clear()
     }
 
     fun follow(scope: CoroutineScope, transfers: StateFlow<List<FileTransfer>>) {
@@ -113,7 +131,10 @@ internal class TransferNotifications(private val context: Context) {
             .addAction(
                 0,
                 if (transfer.paused) "Resume" else "Pause",
-                control(transfer.id, if (transfer.paused) QuavaService.FILE_TRANSFER_RESUME else QuavaService.FILE_TRANSFER_PAUSE),
+                control(
+                    transfer.id,
+                    if (transfer.paused) QuavaService.FILE_TRANSFER_RESUME else QuavaService.FILE_TRANSFER_PAUSE
+                ),
             )
             .addAction(0, "Cancel", control(transfer.id, QuavaService.FILE_TRANSFER_CANCEL))
     }
@@ -126,8 +147,14 @@ internal class TransferNotifications(private val context: Context) {
             putExtra(QuavaService.EXTRA_TRANSFER_ID, transferId)
             putExtra(QuavaService.EXTRA_FILE_TRANSFER_ACTION, action)
         }
-        // One request code per transfer and action, so their extras never overwrite each other.
-        val requestCode = (transferId * 4 + action.hashCode().mod(4)).toInt()
+        // One request code per transfer and action, so their extras never
+        // overwrite each other (equal intents differ only by request code).
+        val slot = when (action) {
+            QuavaService.FILE_TRANSFER_PAUSE -> 0
+            QuavaService.FILE_TRANSFER_RESUME -> 1
+            else -> 2
+        }
+        val requestCode = (transferId * 4 + slot).toInt()
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PendingIntent.getForegroundService(context, requestCode, intent, flags)

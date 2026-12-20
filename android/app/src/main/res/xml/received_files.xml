@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files received on Android 7-9, saved in the app's own storage
+     (FileTransfers.kt), so a viewer can open them. Nothing else is shared. -->
+<paths>
+    <external-files-path name="received" path="Download/Quava/" />
+</paths>
