@@ -52,7 +52,7 @@ func newTransferBook() *transferBook {
 
 // observe records one session event. It runs on session goroutines, so it
 // does nothing slow.
-func (b *transferBook) observe(peerID, peerName string, event session.FTEvent) {
+func (b *transferBook) observe(peerID, peerName string, event lq.TransferEvent) {
 	now := time.Now()
 
 	b.mu.Lock()
@@ -283,11 +283,11 @@ func (d *Daemon) controlTransfer(ctx context.Context, transferID, action string)
 	defer cancel()
 	switch action {
 	case notifications.TransferActionPause:
-		return current.PauseFileTransfer(ctx, transferID, true)
+		return current.Files().Pause(ctx, transferID, true)
 	case notifications.TransferActionResume:
-		return current.PauseFileTransfer(ctx, transferID, false)
+		return current.Files().Pause(ctx, transferID, false)
 	case notifications.TransferActionCancel:
-		return current.CancelFileTransfer(ctx, transferID)
+		return current.Files().Cancel(ctx, transferID)
 	}
 	return fmt.Errorf("unknown transfer action %q", action)
 }
@@ -416,7 +416,7 @@ func (d *Daemon) startBrowse(peerID, phoneName string, active *session.Session) 
 				dir, gen, err := d.browseDir(peerID, phoneName)
 				var mount *quavaft.PhoneMount
 				if err == nil {
-					mount, err = quavaft.MountPhone(dir, phoneName, active)
+					mount, err = quavaft.MountPhone(dir, phoneName, active.Files())
 				}
 				if err != nil {
 					// Said once per distinct failure, not every tick.
@@ -621,47 +621,47 @@ func (d *Daemon) mountPath(peerID string) string {
 // answerBrowse carries out one request from the phone's file explorer. The
 // permission is checked on every request, so turning it off takes effect at
 // once, even mid-browse.
-func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.Session, req session.BrowseRequest) session.BrowseReply {
+func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.Session, req lq.BrowseRequest) lq.BrowseReply {
 	d.mu.Lock()
 	allowed := d.store.BrowseAllowed(peerID)
 	d.mu.Unlock()
 	if !allowed {
-		return session.BrowseReply{Err: &lq.BrowseError{
+		return lq.BrowseReply{Err: &lq.BrowseError{
 			Code:   lq.BrowseErrDenied,
 			Reason: "browsing this computer is off; turn it on in Quava's settings on the computer",
 		}}
 	}
 
-	fail := func(err error) session.BrowseReply {
+	fail := func(err error) lq.BrowseReply {
 		var browseErr *lq.BrowseError
 		if !errors.As(err, &browseErr) {
 			browseErr = &lq.BrowseError{Code: lq.BrowseErrIO, Reason: err.Error()}
 		}
-		return session.BrowseReply{Err: browseErr}
+		return lq.BrowseReply{Err: browseErr}
 	}
-	changed := func(err error, what string) session.BrowseReply {
+	changed := func(err error, what string) lq.BrowseReply {
 		if err != nil {
 			return fail(err)
 		}
 		log.Printf("file transfer: %s from %s's explorer", what, peerID)
-		return session.BrowseReply{}
+		return lq.BrowseReply{}
 	}
 
 	switch req.Op {
 	case lq.BrowseOpRoots:
-		return session.BrowseReply{Entries: quavaft.HostRoots()}
+		return lq.BrowseReply{Entries: quavaft.HostRoots()}
 	case lq.BrowseOpList:
 		entries, err := quavaft.HostList(req.Path)
 		if err != nil {
 			return fail(err)
 		}
-		return session.BrowseReply{Entries: entries}
+		return lq.BrowseReply{Entries: entries}
 	case lq.BrowseOpStat:
 		entry, err := quavaft.HostStat(req.Path)
 		if err != nil {
 			return fail(err)
 		}
-		return session.BrowseReply{Entry: &entry}
+		return lq.BrowseReply{Entry: &entry}
 	case lq.BrowseOpMkdir:
 		return changed(quavaft.HostMkdir(req.Path), "made folder "+req.Path)
 	case lq.BrowseOpDelete:
@@ -680,9 +680,9 @@ func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.
 				log.Printf("file transfer: sending %s to %s's explorer failed: %v", path, peerID, err)
 			}
 		}()
-		return session.BrowseReply{}
+		return lq.BrowseReply{}
 	}
-	return session.BrowseReply{Err: &lq.BrowseError{Code: lq.BrowseErrUnsupported, Reason: "unknown request " + req.Op}}
+	return lq.BrowseReply{Err: &lq.BrowseError{Code: lq.BrowseErrUnsupported, Reason: "unknown request " + req.Op}}
 }
 
 // setBrowseAllowed lets (or stops) a paired phone's explorer browse this computer.
