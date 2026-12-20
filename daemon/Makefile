@@ -22,7 +22,7 @@ systemd: uinput reply-prompt
 	"$(HOME)/.local/bin/quava" completion bash > "$(HOME)/.local/share/bash-completion/completions/quava"
 	"$(HOME)/.local/bin/quava" completion zsh > "$(HOME)/.local/share/zsh/site-functions/_quava"
 
-# 	systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR XDG_SESSION_TYPE
+	systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR XDG_SESSION_TYPE
 
 	systemctl --user daemon-reload
 	systemctl --user enable --now quavad.socket

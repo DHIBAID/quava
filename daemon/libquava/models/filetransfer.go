@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"libquava/protocol"
 )
 
 type OutgoingFile struct {
@@ -161,3 +164,51 @@ const (
 
 // Finished reports whether the transfer has stopped for good.
 func (t FileTransfer) Finished() bool { return t.State != FileTransferActive }
+
+type TransferConn interface {
+	Write(ctx context.Context, msg protocol.Message) error
+	Request(ctx context.Context, msg protocol.Message) (protocol.Message, error)
+	Subscribe(transactionID []byte, buffer int) (messages <-chan protocol.Message, unsubscribe func())
+	Done() <-chan struct{}
+}
+
+type IncomingSink interface {
+	Write(chunk []byte) error
+	Done() bool
+	Finalize() error
+	Abort()
+	Destination() string
+}
+
+type PushRequest struct {
+	Filename  string
+	Size      int64
+	MimeType  string
+	Directory string
+}
+
+type TransferEvent struct {
+	ID        string
+	Direction string
+	Name      string
+	Size      int64
+	Bytes     int64
+	State     string
+	Paused    bool
+	PausedBy  string
+	Err       string
+	Path      string
+}
+
+type BrowseRequest struct {
+	Op        string
+	Path      string
+	Target    string
+	Recursive bool
+}
+
+type BrowseReply struct {
+	Err     *BrowseError
+	Entries []BrowseEntry
+	Entry   *BrowseEntry
+}

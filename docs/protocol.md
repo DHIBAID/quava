@@ -258,7 +258,7 @@ that access is later revoked, files fall back to `Download/Quava`.
 
 ### File browsing
 
-`libquava/file-transfer/browse_*.go`, `libquava/session/filetransfer.go`, Android
+`libquava/file-transfer/browse_*.go`, Android
 `BrowseServer.kt`
 
 The phone can share folders with the computer, which mounts them with FUSE

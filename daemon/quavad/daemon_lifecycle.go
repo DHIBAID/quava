@@ -274,14 +274,14 @@ func (d *Daemon) runSession(ctx context.Context, identity lq.IdentityFile, peer 
 			return d.sshService.OpenTunnel(sshCtx, req.ClientPublicKey)
 		})
 
-		active.SetFTOpenHandler(func(_ context.Context, _ session.FTOpenRequest) error {
+		active.Files().SetOpenHandler(func(context.Context) error {
 			if d.fileTransferService() == nil {
 				return errors.New("file transfer is unavailable")
 			}
 			return nil
 		})
 
-		active.SetFTPushHandler(func(_ context.Context, req session.FTPushRequest) (session.FTIncomingFile, error) {
+		active.Files().SetPushHandler(func(_ context.Context, req lq.PushRequest) (lq.IncomingSink, error) {
 			d.mu.Lock()
 			service := d.ftService
 			autoAccept := d.store.AutoAcceptFT(peer.PeerDeviceID)
@@ -325,11 +325,11 @@ func (d *Daemon) runSession(ctx context.Context, identity lq.IdentityFile, peer 
 			return incoming, nil
 		})
 
-		active.SetFTObserver(func(event session.FTEvent) {
+		active.Files().SetObserver(func(event lq.TransferEvent) {
 			d.transfers.observe(peer.PeerDeviceID, peer.PeerDeviceName, event)
 		})
 
-		active.SetBrowseHandler(func(ctx context.Context, req session.BrowseRequest) session.BrowseReply {
+		active.Files().SetBrowseHandler(func(ctx context.Context, req lq.BrowseRequest) lq.BrowseReply {
 			return d.answerBrowse(ctx, peer.PeerDeviceID, active, req)
 		})
 	}, func(active *session.Session) {
@@ -588,8 +588,8 @@ func (d *Daemon) filePush(req models.Request, enc *json.Encoder) {
 // already running on the session (the protocol moves one at a time).
 func (d *Daemon) pushWhenIdle(active *session.Session, path string) error {
 	for {
-		err := active.PushFile(d.ctx, path)
-		if !errors.Is(err, session.ErrFileTransferBusy) {
+		err := active.Files().Push(d.ctx, path)
+		if !errors.Is(err, quavaft.ErrBusy) {
 			return err
 		}
 		select {
