@@ -4,6 +4,7 @@ import com.dhibaid.quava.protocol.PairingProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** One file or folder on the computer. */
 data class ComputerEntry(
@@ -72,6 +73,8 @@ class ComputerBrowser internal constructor(
             protocol.browseComputer(session, payload)
         } catch (_: TimeoutCancellationException) {
             throw BrowseException("timeout", "Your computer didn't answer")
+        } catch (_: IOException) {
+            throw BrowseException("offline", "Lost connection to your computer")
         }
         if (ack.payload[ACK_OK] as? Boolean != true) {
             val code = ack.payload[ACK_CODE] as? String ?: "io"

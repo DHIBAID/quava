@@ -10,3 +10,13 @@ compile_commands.json
 !libquava/
 build/
 quava-release.jks
+
+linux/build/
+linux/frontend/node_modules/
+linux/frontend/dist/
+linux/dist/
+
+# The repo root ignores "quava-gui" (the binary); the generated bindings
+# directory shares that name and must be tracked.
+!linux/frontend/bindings/quava-gui/
+node_modules/
