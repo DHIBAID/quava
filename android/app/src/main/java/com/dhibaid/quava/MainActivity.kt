@@ -25,6 +25,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.os.BundleCompat
 import com.dhibaid.quava.service.LocalNetworkAccess
 import com.dhibaid.quava.service.QuavaService
 import com.dhibaid.quava.ui.ComputerFilesScreen
@@ -88,16 +89,41 @@ class MainActivity : ComponentActivity() {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
 
             else -> return
-        }
-        if (uris.isNotEmpty()) sharedFiles = uris
+        }.filter(::isShareable)
+        if (uris.isNotEmpty()) sharedFiles = sharedFiles + uris
+    }
+
+    /**
+     * Only content another app hands over through a provider: not raw file
+     * paths, and nothing of Quava's own, which this exported activity would
+     * otherwise read with Quava's permissions for whoever asked.
+     */
+    private fun isShareable(uri: Uri): Boolean {
+        if (uri.scheme != "content") return false
+        val authority = uri.authority ?: return false
+        if (authority == packageName || authority.startsWith("$packageName.")) return false
+        val owner = runCatching { packageManager.resolveContentProvider(authority, 0)?.packageName }.getOrNull()
+        return owner != packageName
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Shares not handed to the service yet (it may bind after a rotation).
+        outState.putParcelableArrayList(STATE_PENDING_SHARES, ArrayList(sharedFiles))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openMediaRequested = intent.getBooleanExtra(QuavaService.EXTRA_OPEN_MEDIA, false)
         openFilesRequested = intent.getBooleanExtra(QuavaService.EXTRA_OPEN_FILES, false)
-        // A recreated activity (rotation) still holds the share intent; it was sent already.
-        if (savedInstanceState == null) takeSharedFiles(intent)
+        // A recreated activity (rotation) still holds the share intent, which
+        // was taken already; only what the service hadn't accepted is pending.
+        if (savedInstanceState == null) {
+            takeSharedFiles(intent)
+        } else {
+            sharedFiles = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_PENDING_SHARES, Uri::class.java)
+                .orEmpty()
+        }
 
         val serviceIntent = Intent(this, QuavaService::class.java)
         ContextCompat.startForegroundService(this, serviceIntent)
@@ -118,6 +144,14 @@ class MainActivity : ComponentActivity() {
                 var terminalOpen by remember { mutableStateOf(false) }
                 var filesOpen by remember { mutableStateOf(false) }
                 var computerFilesOpen by remember { mutableStateOf(false) }
+
+                // Screens earlier in the `when` below would hide Files.
+                fun showFiles() {
+                    remoteControlOpen = false
+                    mediaControlOpen = false
+                    computerFilesOpen = false
+                    filesOpen = true
+                }
 
                 // Android shows one permission prompt at a time and drops a
                 // request made while another is open, so everything asked for
@@ -168,7 +202,7 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(openFilesRequested) {
                     if (openFilesRequested) {
-                        filesOpen = true
+                        showFiles()
                         openFilesRequested = false
                     }
                 }
@@ -178,8 +212,8 @@ class MainActivity : ComponentActivity() {
                     val bound = service ?: return@LaunchedEffect
                     if (files.isNotEmpty()) {
                         bound.server.files.send(files)
-                        sharedFiles = emptyList()
-                        filesOpen = true
+                        sharedFiles = sharedFiles - files.toSet()
+                        showFiles()
                     }
                 }
 
@@ -273,5 +307,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         unbindService(conn)
         super.onDestroy()
+    }
+
+    private companion object {
+        const val STATE_PENDING_SHARES = "pending_shares"
     }
 }

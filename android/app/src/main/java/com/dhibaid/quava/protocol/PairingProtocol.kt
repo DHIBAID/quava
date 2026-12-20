@@ -511,8 +511,19 @@ class PairingProtocol(private val appContext: Context) {
     /** Answers one browse request with its matching ack type and transaction ID. */
     internal fun sendBrowseReply(session: RuntimeSession, request: Message, payload: Map<Int, Any?>) {
         val ackType = if (request.type == FT_READ) FT_READ_ACK else FT_FILE_OP_ACK
-        writeMessage(session.output, Message(ackType, request.transactionId, payload))
+        try {
+            writeMessage(session.output, Message(ackType, request.transactionId, payload))
+        } catch (_: FrameTooLargeException) {
+            // Nothing was written; a huge listing still gets an answer, so
+            // the computer does not wait out its timeout. Same shape as the
+            // browse server's own failures: ok, reason, code.
+            val failure = mapOf(0 to false, 1 to "too many entries to send in one reply", 2 to "io")
+            writeMessage(session.output, Message(ackType, request.transactionId, failure))
+        }
     }
+
+    /** A message that does not fit in one frame; nothing was written. */
+    internal class FrameTooLargeException : IllegalArgumentException("response frame is too large")
 
     /** An FT_*_ACK's outcome: field 0 is the verdict, field 1 the optional reason. */
     internal data class FileTransferAck(val ok: Boolean, val reason: String?)
@@ -614,7 +625,11 @@ class PairingProtocol(private val appContext: Context) {
     private fun handleFileTransferRequest(session: RuntimeSession, message: Message, peer: FileTransferPeer) {
         fun ack(type: Long, ok: Boolean, reason: String?) = writeMessage(
             session.output,
-            Message(type, message.transactionId, if (ok || reason == null) mapOf(0 to ok) else mapOf(0 to ok, 1 to reason)),
+            Message(
+                type,
+                message.transactionId,
+                if (ok || reason == null) mapOf(0 to ok) else mapOf(0 to ok, 1 to reason)
+            ),
         )
 
         when (message.type) {
@@ -636,7 +651,10 @@ class PairingProtocol(private val appContext: Context) {
 
             FT_WRITE -> {
                 val chunk = message.payload[0] as? ByteArray
-                when (val result = if (chunk == null) WriteResult.Stray("invalid request") else peer.onWrite(message.transactionId, chunk)) {
+                when (val result = if (chunk == null) WriteResult.Stray("invalid request") else peer.onWrite(
+                    message.transactionId,
+                    chunk
+                )) {
                     WriteResult.Written -> ack(FT_WRITE_ACK, true, null)
                     is WriteResult.Stray -> ack(FT_WRITE_ACK, false, result.reason)
                     is WriteResult.Failed -> {
@@ -1021,7 +1039,7 @@ class PairingProtocol(private val appContext: Context) {
                 this[CBORObject.FromObject(2)] = CBORObject.FromObject(message.transactionId)
                 this[CBORObject.FromObject(3)] = payload
             }.EncodeToBytes()
-            require(encoded.size <= MAX_FRAME_BYTES) { "response frame is too large" }
+            if (encoded.size > MAX_FRAME_BYTES) throw FrameTooLargeException()
             // One write of the whole frame: the sealing stream re-scans what it
             // has buffered on every write, so writing the length on its own
             // (writeInt is four one-byte writes) costs five passes, not one.
@@ -1216,6 +1234,7 @@ class PairingProtocol(private val appContext: Context) {
         private const val FT_CLOSE = 0x46L
         private const val FT_CLOSE_ACK = 0x47L
         private const val FT_PAUSE = 0x48L
+
         // Long enough for the host to write the previous chunk to a slow disk.
         private const val FT_ACK_TIMEOUT_MS = 30_000L
         private const val BROWSE_TIMEOUT_MS = 20_000L
