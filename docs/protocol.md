@@ -136,11 +136,11 @@ shares — is the separate lane described under "File browsing" below.
 | --- | --- | --- |
 | `MessageFTOpen` | `0x3c` | Opens the file-transfer subsystem once per session, not once per file. |
 | `MessageFTOpenAck` | `0x3d` | Grants or denies, same shape as every other grant/deny ack below. |
-| `MessageFTRead` | `0x3e` | Carries one transfer's read chunks; each carries a transfer ID so a reply always identifies which request it answers. |
+| `MessageFTRead` | `0x3e` | Not part of a push: a browse request reading from an open handle, with its own transaction ID — see "File browsing" below. |
 | `MessageFTReadAck` | `0x3f` | |
-| `MessageFTWrite` | `0x40` | Carries one transfer's write chunks; same transfer-ID scheme as `FTRead`. |
+| `MessageFTWrite` | `0x40` | Carries one push's raw chunks, each with the push's transfer ID (the **FTFilePush** transaction ID). |
 | `MessageFTWriteAck` | `0x41` | |
-| `MessageFTFileOp` | `0x42` | Reserved for filesystem operations (rename, delete, mkdir, ...) that belong to the browsing phase above, not direct push — undocumented here. |
+| `MessageFTFileOp` | `0x42` | Filesystem operations for browsing (list, rename, delete, mkdir, ...), not direct push — see "File browsing" below. |
 | `MessageFTFileOpAck` | `0x43` | |
 | `MessageFTFilePush` | `0x44` | The unsolicited "incoming file, accept?" handshake — once accepted, the bytes travel over the same `FTWrite` path as any other write. |
 | `MessageFTFilePushAck` | `0x45` | |
@@ -158,21 +158,27 @@ above:
   push the rule below holds.
   The filename is a hard security invariant, not a convenience default:
   only its basename is ever trusted — any directory component is stripped —
-  and the real destination is always resolved server-side from the
-  configured file-transfer directory plus deduplication (see below). The
-  client never dictates a path, which forecloses path-traversal or writes
-  outside the configured root.
+  and the receiver resolves the real destination itself, with deduplication
+  (see below). For an ordinary push that is always the configured
+  file-transfer directory: the sender never dictates a path, which
+  forecloses path-traversal or writes outside that root. A browse-authorized
+  upload (field 3) instead goes into the folder it names, which can be any
+  folder the daemon's user can write to — the same reach the phone already
+  has through browsing.
 - **FTFilePushAck**: `accepted` (bool), `reason` (string, present only when
   declined).
 - **FTOpen**: no payload for direct push — opening the subsystem is purely a
   capability check on the receiving end, with nothing for the peer to
   declare. (Browsing does not use it; see "File browsing" below.)
 - **FTOpenAck**: `granted` (bool), `reason` (string).
-- **FTWrite** / **FTRead**: raw chunk bytes. Chunk size is tied to the same
+- **FTWrite**: raw chunk bytes. Chunk size is tied to the same
   `SSHDataChunkSize`-sized budget used by SSH tunneling, for the same
   reason — it has to leave room under `DefaultMaxFrameSize` for CBOR overhead
-  and the AEAD tag.
-- **FTWriteAck** / **FTReadAck**: `success` (bool), `reason` (string).
+  and the AEAD tag. (**FTRead** is a browse request, not a push chunk; see
+  "File browsing" below.)
+- **FTWriteAck**: `success` (bool), `reason` (string). A malformed
+  **FTWrite** still gets one, negative, so the sender's count of acks stays
+  in step.
 - **FTClose**: `reason` (string; empty means clean completion).
 - **FTCloseAck**: no payload fields beyond the envelope.
 - **FTPause**: `paused` (bool); its transaction ID is the transfer's.
@@ -191,6 +197,11 @@ The push flow:
 6. **FTClose** / **FTCloseAck**: ends the whole subsystem, whenever either
    side is done (or after an error partway through a transfer — there is no
    resume, so a broken transfer takes the whole bracket down with it).
+   A sender whose push fails after the receiver may have accepted it — a
+   chunk ack timing out, the file failing to read, or the file turning out
+   shorter or longer than announced — sends **FTClose** so the receiver
+   drops its partial file, and starts no other push until the
+   **FTCloseAck** arrives (or a bounded wait for it ends).
 
 A sender may keep several chunks unacknowledged. Every **FTWrite** of one
 file carries the same transaction ID, so acks are matched to chunks by
@@ -205,8 +216,13 @@ into power saving, which throttles the transfer to a crawl.
 
 Either side can pause the transfer in flight with **FTPause**, whichever
 way it is going. The sending side stops sending new chunks while paused;
-chunks already in flight are still written and acked, so neither side's ack
-timeout can fire during a pause, and either side can resume. Because
+chunks already in flight are still written and acked first, and an ack that
+never arrives while that window drains still times the transfer out. Once
+the window has drained, nothing is outstanding, so neither side's ack
+timeout can fire for the rest of the pause, and either side can resume. An
+**FTPause** that arrives before the push it names is installed (it can
+overtake the **FTFilePush** still queued behind it) is kept and applied
+when the push is accepted. Because
 **FTPause** carries the same transaction ID the sender's pending
 **FTWriteAck** does, a receiver of it must dispatch it by type before
 matching responses by ID. Cancelling is just **FTClose** with reason
@@ -215,7 +231,11 @@ receiving side discards its partial file (the daemon's `.part`, Android's
 pending download) either way.
 
 Whether a push even reaches a human is itself configurable: a per-device
-`AutoAcceptFT` flag. Absent it, the receiving side must get a human's
+`AutoAcceptFT` flag. It governs ordinary pushes into the inbox only: an
+upload from the phone's explorer naming its folder (**FTFilePush** field 3)
+is governed by `BrowseAllowed` instead (see "Browsing the computer" below),
+since a phone allowed to browse can already change those files. Absent
+`AutoAcceptFT`, an ordinary push must get a human's
 explicit accept/reject before answering `FTFilePushAck` — under a
 multi-minute confirmation window, not a heartbeat-length timeout, since a
 person has to actually look at their phone. The live confirmation prompt
@@ -227,7 +247,11 @@ Destination resolution for pushed files is entirely the receiver's call: a
 configurable `FileTransferDir` (default `~/quava`; changed from the desktop
 app's Files page or `quava files dir`, and taking effect from the next
 file), with duplicate filenames resolved by appending " (1)", " (2)", and
-so on before the extension rather than overwriting. The Android app saves
+so on before the extension rather than overwriting. The daemon writes into
+a hidden staging file with a unique name of its own, then publishes it with
+an atomic no-replace rename: if the chosen name was taken meanwhile — by
+another transfer, from any session, or by another program — it moves on to
+the next free name rather than replacing that file. The Android app saves
 to `Download/Quava` by default, which needs no permission, or to a folder
 the user picks and grants access to through the system folder picker; if
 that access is later revoked, files fall back to `Download/Quava`.
@@ -271,7 +295,13 @@ Acks carry `ok`, and on failure a `reason` and a `code` (`notfound`,
 `exists`, `notdir`, `isdir`, `notempty`, `denied`, `readonly`,
 `crossfolder`, `unsupported`, `busy`, `io`) that the daemon turns into the
 matching errno — `crossfolder`, for a rename between two shared folders,
-becomes `EXDEV`, so `mv` and file managers copy and delete instead. Handles
+becomes `EXDEV`, so `mv` and file managers copy and delete instead. `rename`
+always replaces its target, so the mount answers a no-replace rename
+(`RENAME_NOREPLACE`) with `EINVAL`, "flag not supported", rather than
+emulating it with a check the phone could race. A positive **FTReadAck**
+must carry the bytes (an empty byte string is the end of the file) and no
+more than were asked for, and a positive `write` ack a count no larger than
+the bytes sent; anything else is a failed request. Handles
 belong to the session and close with it. The mount ends with the session,
 however it ends: the daemon watches the session itself, not only its
 disconnect callback, which a session cancelled from the computer never
@@ -282,10 +312,14 @@ reaches.
 The same lane runs the other way for the Android app's file explorer: the
 phone sends **FTFileOp** and the daemon answers, for `roots` (the home
 folder, then `/`), `list`, `stat`, `mkdir`, `rename` (which here refuses to
-replace an existing file), `delete` (field 9, `recursive`, deletes a folder
-with its contents), and `pull`, which has the daemon push the file back as an
-ordinary transfer — so it gets progress, pause, cancel and notifications on
-both sides. Uploads go the other way as ordinary pushes naming their folder
+replace an existing file, atomically, with `exists`), `delete` (field 9,
+`recursive`, deletes a folder with its contents), and `pull`, which has the
+daemon push the file back as an ordinary transfer — so it gets progress,
+pause, cancel and notifications on both sides. `pull` opens the file before
+answering, so a file this user can't read fails the request itself. A
+listing whose reply would not fit in one frame (`DefaultMaxFrameSize`) is
+answered with `ok` false, code `io`, and a reason saying the folder has too
+many items, rather than not at all. Uploads go the other way as ordinary pushes naming their folder
 (**FTFilePush** field 3). Entries carry Unix permission bits (field 5) for
 display. Paths are absolute paths on the computer, and every operation runs
 with the daemon user's own permissions.
@@ -333,9 +367,11 @@ against `SHA-256(peer public key)` and key lengths are validated.
   queries. This isn't exploitable to bypass trust (every attempt still needs
   a human to confirm the matching code), but it's worth knowing there's no
   built-in defense against someone spamming pairing requests at a device.
-- The file-transfer analogue of the above: a pushed file's destination path
-  is always server-resolved from the configured file-transfer directory,
-  never client-supplied — the sender names a file, not a path.
+- The file-transfer analogue of the above: an ordinary pushed file's
+  destination path is always server-resolved from the configured
+  file-transfer directory, never client-supplied — the sender names a file,
+  not a path. Only a browse-authorized upload names a folder (see
+  **FTFilePush** field 3).
 - Browsing reaches only the folders the user picked on the phone: every
   path is resolved under one of those grants by Android's storage access
   framework, so `..` or an absolute path cannot leave them. On the computer
@@ -344,5 +380,7 @@ against `SHA-256(peer public key)` and key lengths are validated.
 - Browsing the computer from the phone reaches everything the daemon's user
   can — like SSH, which is why it is a separate, per-device opt-in
   (`BrowseAllowed`). The daemon refuses to delete `/` or the home folder
-  outright, but nothing narrower: a phone trusted with browsing is trusted
+  outright — compared by identity, so another name for either through a
+  linked folder is refused too, while deleting a link itself only removes
+  the link — but nothing narrower: a phone trusted with browsing is trusted
   with the user's files.
