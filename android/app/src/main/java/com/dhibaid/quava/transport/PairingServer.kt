@@ -99,6 +99,8 @@ class PairingServer(
 
         val socket = synchronized(lock) {
             activeSession?.close()
+            // Its reader is still unwinding; let its cleanup know it was current.
+            activeSession?.let { detachedSession = it }
             activeSession = null
             activeSocket.also { activeSocket = null }
         }
@@ -113,6 +115,9 @@ class PairingServer(
     private var activePairing: PairingProtocol.Session? = null
     private var activeSocket: Socket? = null
     private var activeSession: PairingProtocol.RuntimeSession? = null
+
+    /** The session [forgetHost] detached, until its reader finishes cleaning up. */
+    private var detachedSession: PairingProtocol.RuntimeSession? = null
     private var sshTunnelId: ByteArray? = null
     private var sshDataListener: ((ByteArray) -> Unit)? = null
     private var sshClosedListener: ((String) -> Unit)? = null
@@ -263,7 +268,10 @@ class PairingServer(
             )
         }
 
-        synchronized(lock) { activeSession = session }
+        synchronized(lock) {
+            activeSession = session
+            detachedSession = null
+        }
 
         try {
             protocol.runSession(
@@ -347,7 +355,13 @@ class PairingServer(
             // session finishes. Do not let the old cleanup erase it.
             statusJob?.cancel()
             callStateWatcher.stop()
-            val wasActive = synchronized(lock) { activeSession === session }
+            // A session unpair detached is still the owner of the transfer state,
+            // unless a replacement session has taken over since.
+            val wasActive = synchronized(lock) {
+                val owned = activeSession === session || (activeSession == null && detachedSession === session)
+                if (detachedSession === session) detachedSession = null
+                owned
+            }
             // File-transfer state belongs to whichever session is current.
             if (wasActive) {
                 files.onSessionEnded()

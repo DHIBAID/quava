@@ -93,6 +93,9 @@ export function filesPage(): Page {
     }
 
     async function chooseAndSend(): Promise<void> {
+        // Fix the recipient before the chooser opens: while it is open the
+        // device list can refresh and move `target` to another phone.
+        const recipient = target;
         let chosen: string[] | string;
         try {
             chosen = await Dialogs.OpenFile({
@@ -104,18 +107,26 @@ export function filesPage(): Page {
             toast(errorText(error));
             return;
         }
-        await send((Array.isArray(chosen) ? chosen : [chosen]).filter(Boolean));
+        const paths = (Array.isArray(chosen) ? chosen : [chosen]).filter(
+            Boolean,
+        );
+        if (!paths.length) return;
+        if (recipient && !devices.some((d) => d.id === recipient)) {
+            toast("That phone disconnected, so nothing was sent");
+            return;
+        }
+        await send(paths, recipient);
     }
 
-    /** Sends files to the chosen phone, one after another (the daemon queues them). */
-    async function send(paths: string[]): Promise<void> {
+    /** Sends files to a phone, one after another (the daemon queues them). */
+    async function send(paths: string[], recipient: string): Promise<void> {
         if (!paths.length) return;
-        if (!target) {
+        if (!recipient) {
             toast("Connect a phone first to send it files");
             return;
         }
         try {
-            await request("file-push", { peer_device_id: target, paths });
+            await request("file-push", { peer_device_id: recipient, paths });
             toast(
                 paths.length === 1
                     ? "Sending…"
@@ -233,7 +244,7 @@ export function filesPage(): Page {
         const failed = t.state === "failed" || t.state === "cancelled";
         const fraction = t.size > 0 ? Math.min(1, t.bytes / t.size) : 0;
 
-        const controls: Node[] = [];
+        const controls: HTMLElement[] = [];
         if (t.state === "active") {
             controls.push(
                 t.paused
@@ -262,6 +273,11 @@ export function filesPage(): Page {
                 ),
             );
         }
+        // Rows are rebuilt on every progress change; these keys let poll()
+        // put keyboard focus back on the same control afterwards.
+        controls.forEach(
+            (control, i) => (control.dataset.focusKey = `${t.id}:${i}`),
+        );
 
         return h(
             "div.q-list-row.q-transfer",
@@ -307,6 +323,12 @@ export function filesPage(): Page {
                     ? reply.transfers.filter(Boolean)
                     : [];
                 clearButton.hidden = !items.some((t) => t.state !== "active");
+                const focused = document.activeElement;
+                const focusKey =
+                    focused instanceof HTMLElement &&
+                    transfers.contains(focused)
+                        ? focused.dataset.focusKey
+                        : undefined;
                 renderIfChanged(transfers, JSON.stringify(items), () =>
                     items.length
                         ? items.map(transferRow)
@@ -318,6 +340,13 @@ export function filesPage(): Page {
                               ),
                           ],
                 );
+                if (focusKey && !transfers.contains(document.activeElement)) {
+                    transfers
+                        .querySelector<HTMLElement>(
+                            `[data-focus-key="${CSS.escape(focusKey)}"]`,
+                        )
+                        ?.focus();
+                }
             })
             .catch((error) => {
                 renderIfChanged(transfers, `error:${errorText(error)}`, () => [
@@ -339,7 +368,7 @@ export function filesPage(): Page {
                   (p: unknown): p is string => typeof p === "string",
               )
             : [];
-        void send(paths);
+        void send(paths, target);
     });
 
     const root = h(
