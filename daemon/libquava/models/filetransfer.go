@@ -162,6 +162,14 @@ const (
 	FileTransferPausedPeer  = "peer"
 )
 
+// Things a user can do to a transfer in progress, from the CLI or a
+// desktop notification's buttons.
+const (
+	FileTransferActionPause  = "pause"
+	FileTransferActionResume = "resume"
+	FileTransferActionCancel = "cancel"
+)
+
 // Finished reports whether the transfer has stopped for good.
 func (t FileTransfer) Finished() bool { return t.State != FileTransferActive }
 
