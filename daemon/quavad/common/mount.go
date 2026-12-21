@@ -273,4 +273,3 @@ func (d *Daemon) mountPath(peerID string) string {
 	}
 	return ""
 }
-

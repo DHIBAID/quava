@@ -13,6 +13,14 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// windowChangeRequest is an SSH "window-change" payload.
+type windowChangeRequest struct {
+	Cols   uint32
+	Rows   uint32
+	Width  uint32
+	Height uint32
+}
+
 // runPTYShell starts an interactive login shell attached to a PTY.
 func runPTYShell(channel ssh.Channel, requests <-chan *ssh.Request, initial ptyRequest) {
 	shell := os.Getenv("SHELL")

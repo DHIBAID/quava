@@ -362,7 +362,6 @@ func (d *Daemon) setTransferDirectory(req models.Request, enc *json.Encoder) {
 	_ = enc.Encode(models.Response{Directory: service.Directory})
 }
 
-
 // filePush starts sending local files to a connected phone, one after
 // another, and replies once they are queued, not when they finish: a large
 // file outlasts any IPC reply deadline, and both apps show the progress.
@@ -448,4 +447,3 @@ func (d *Daemon) setAutoAcceptFT(req models.Request, enc *json.Encoder, enabled 
 	}
 	_ = enc.Encode(models.Response{})
 }
-
