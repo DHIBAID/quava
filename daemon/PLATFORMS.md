@@ -31,12 +31,20 @@ quavad/
 - Each OS package ends `platform.go` with `var _ common.X = impl{}` checks, so
   a changed interface fails the build in the right place.
 
+## Building and checking
+
+- `make build` builds quavad and quava for every OS in the Makefile's
+  `GOOSES` into `build/<os>-<arch>/`. `make build-<os>` builds one.
+- `make lint` checks each OS separately, because a file tagged for one OS is
+  invisible to the others. Run it before pushing a change to `common`.
+
 ## Adding an OS
 
 1. Create `quavad/<os>/` with `//go:build <os>` on every file, and a
    `New(store, hooks) common.Platform`.
 2. Add `quavad/platform_<os>.go` that calls it.
-3. Build with `GOOS=<os> go build ./quavad`.
+3. Add the OS to `GOOSES` in `daemon/Makefile`, with a `build-<os>` target.
+4. Run `make build-<os> lint`.
 
 ## Windows status
 

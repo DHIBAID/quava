@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"path/filepath"
 	"runtime/pprof"
 	"sync"
 	"time"
@@ -222,9 +221,4 @@ func (d *Daemon) shutdown() {
 	if err := d.resetRemoteInput(); err != nil {
 		log.Printf("input: shutdown cleanup: %v", err)
 	}
-}
-
-// SSHKeyPath is where the SSH service keeps its host key.
-func SSHKeyPath(store *config.Store) string {
-	return filepath.Join(store.Dir(), "ssh_host_key")
 }

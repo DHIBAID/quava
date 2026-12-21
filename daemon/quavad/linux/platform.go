@@ -7,6 +7,7 @@ package linux
 
 import (
 	"log"
+	"path/filepath"
 
 	"libquava/config"
 	"libquava/notifications"
@@ -29,7 +30,7 @@ func New(store *config.Store, hooks common.Hooks) common.Platform {
 		HostFiles:         hostFiles{},
 	}
 
-	if service, err := quavassh.NewService(common.SSHKeyPath(store)); err != nil {
+	if service, err := quavassh.NewService(filepath.Join(store.Dir(), "ssh_host_key")); err != nil {
 		log.Printf("ssh: service unavailable: %v", err)
 	} else {
 		p.SSH = service
