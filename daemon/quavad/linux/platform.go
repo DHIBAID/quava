@@ -12,6 +12,7 @@ import (
 	"libquava/notifications"
 	quavassh "libquava/ssh"
 	"quavad/common"
+	"quavad/shared"
 )
 
 // New builds the Linux platform. A feature this session can't offer is left
@@ -19,7 +20,7 @@ import (
 func New(store *config.Store, hooks common.Hooks) common.Platform {
 	p := common.Platform{
 		Listen:            listen,
-		Clipboard:         newClipboard(hooks.ClipboardChanged),
+		Clipboard:         shared.NewClipboard(hooks.ClipboardChanged),
 		HostNotifications: hostNotifications{notifications.NewDBusNotificationWatcher(hooks.HostNotification, hooks.HostNotificationClosed)},
 		NewInput:          newInput,
 		Media:             mpris{},
@@ -51,7 +52,7 @@ func New(store *config.Store, hooks common.Hooks) common.Platform {
 
 // Compile-time checks that every piece fits the interface it fills.
 var (
-	_ common.Clipboard          = x11Clipboard{}
+	_ common.Clipboard          = shared.Clipboard{}
 	_ common.HostNotifications  = hostNotifications{}
 	_ common.PhoneNotifications = (*notifications.AndroidNotificationBridge)(nil)
 	_ common.TransferNotifier   = (*notifications.TransferNotifier)(nil)
