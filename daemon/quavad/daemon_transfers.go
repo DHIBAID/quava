@@ -16,6 +16,7 @@ import (
 	quavaft "libquava/file-transfer"
 	lq "libquava/models"
 	"libquava/notifications"
+	"libquava/protocol"
 	"libquava/session"
 	"quavad/models"
 )
@@ -627,7 +628,7 @@ func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.
 	d.mu.Unlock()
 	if !allowed {
 		return lq.BrowseReply{Err: &lq.BrowseError{
-			Code:   lq.BrowseErrDenied,
+			Code:   protocol.BrowseErrDenied,
 			Reason: "browsing this computer is off; turn it on in Quava's settings on the computer",
 		}}
 	}
@@ -635,7 +636,7 @@ func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.
 	fail := func(err error) lq.BrowseReply {
 		var browseErr *lq.BrowseError
 		if !errors.As(err, &browseErr) {
-			browseErr = &lq.BrowseError{Code: lq.BrowseErrIO, Reason: err.Error()}
+			browseErr = &lq.BrowseError{Code: protocol.BrowseErrIO, Reason: err.Error()}
 		}
 		return lq.BrowseReply{Err: browseErr}
 	}
@@ -648,27 +649,27 @@ func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.
 	}
 
 	switch req.Op {
-	case lq.BrowseOpRoots:
+	case protocol.BrowseOpRoots:
 		return lq.BrowseReply{Entries: quavaft.HostRoots()}
-	case lq.BrowseOpList:
+	case protocol.BrowseOpList:
 		entries, err := quavaft.HostList(req.Path)
 		if err != nil {
 			return fail(err)
 		}
 		return lq.BrowseReply{Entries: entries}
-	case lq.BrowseOpStat:
+	case protocol.BrowseOpStat:
 		entry, err := quavaft.HostStat(req.Path)
 		if err != nil {
 			return fail(err)
 		}
 		return lq.BrowseReply{Entry: &entry}
-	case lq.BrowseOpMkdir:
+	case protocol.BrowseOpMkdir:
 		return changed(quavaft.HostMkdir(req.Path), "made folder "+req.Path)
-	case lq.BrowseOpDelete:
+	case protocol.BrowseOpDelete:
 		return changed(quavaft.HostDelete(req.Path, req.Recursive), "deleted "+req.Path)
-	case lq.BrowseOpRename:
+	case protocol.BrowseOpRename:
 		return changed(quavaft.HostRename(req.Path, req.Target), "moved "+req.Path+" to "+req.Target)
-	case lq.BrowseOpPull:
+	case protocol.BrowseOpPull:
 		path, err := quavaft.HostFile(req.Path)
 		if err != nil {
 			return fail(err)
@@ -682,7 +683,7 @@ func (d *Daemon) answerBrowse(_ context.Context, peerID string, active *session.
 		}()
 		return lq.BrowseReply{}
 	}
-	return lq.BrowseReply{Err: &lq.BrowseError{Code: lq.BrowseErrUnsupported, Reason: "unknown request " + req.Op}}
+	return lq.BrowseReply{Err: &lq.BrowseError{Code: protocol.BrowseErrUnsupported, Reason: "unknown request " + req.Op}}
 }
 
 // setBrowseAllowed lets (or stops) a paired phone's explorer browse this computer.
