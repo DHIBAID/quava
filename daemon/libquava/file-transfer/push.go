@@ -95,7 +95,7 @@ func (l *Lane) Push(ctx context.Context, path string) (err error) {
 	defer unsubscribe()
 	w := &window{lane: l, transfer: t, acks: acks}
 
-	buf := make([]byte, chunkSize)
+	buf := make([]byte, protocol.FTWriteChunkSize)
 	var sent int64
 	for {
 		if l.isPaused(t) {

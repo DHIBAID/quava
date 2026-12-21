@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"libquava/models"
+	"libquava/protocol"
 
 	"golang.org/x/crypto/hkdf"
 )
@@ -93,8 +94,8 @@ func HKDFSHA256(salt, ikm, info []byte, length int) ([]byte, error) {
 
 // VerificationCode calculates the six-digit pairing code from the authenticated transcript inputs.
 func VerificationCode(initiatorPublicKey, responderPublicKey, initiatorNonce, responderNonce, transactionID []byte) uint32 {
-	input := make([]byte, 0, len("quava-pairing-code")+len(initiatorPublicKey)+len(responderPublicKey)+len(initiatorNonce)+len(responderNonce)+len(transactionID))
-	input = append(input, []byte("quava-pairing-code")...)
+	input := make([]byte, 0, len(protocol.PairingCodeLabel)+len(initiatorPublicKey)+len(responderPublicKey)+len(initiatorNonce)+len(responderNonce)+len(transactionID))
+	input = append(input, []byte(protocol.PairingCodeLabel)...)
 	input = append(input, initiatorPublicKey...)
 	input = append(input, responderPublicKey...)
 	input = append(input, initiatorNonce...)
@@ -130,8 +131,8 @@ func VerifyTranscript(publicKey ed25519.PublicKey, transcript, signature []byte)
 
 // TranscriptBytes builds the transcript used for authentication and verification.
 func TranscriptBytes(selectedVersion uint64, transactionID []byte, initiatorDeviceID, responderDeviceID, initiatorPublicKey, responderPublicKey, initiatorNonce, responderNonce, initiatorEphemeralPublic, responderEphemeralPublic []byte) []byte {
-	transcript := make([]byte, 0, len(models.ProtocolName)+len(transactionID)+len(initiatorDeviceID)+len(responderDeviceID)+len(initiatorPublicKey)+len(responderPublicKey)+len(initiatorNonce)+len(responderNonce)+len(initiatorEphemeralPublic)+len(responderEphemeralPublic)+8)
-	transcript = append(transcript, []byte(models.ProtocolName)...)
+	transcript := make([]byte, 0, len(protocol.ProtocolName)+len(transactionID)+len(initiatorDeviceID)+len(responderDeviceID)+len(initiatorPublicKey)+len(responderPublicKey)+len(initiatorNonce)+len(responderNonce)+len(initiatorEphemeralPublic)+len(responderEphemeralPublic)+8)
+	transcript = append(transcript, []byte(protocol.ProtocolName)...)
 	transcript = append(transcript, byte(selectedVersion>>56), byte(selectedVersion>>48), byte(selectedVersion>>40), byte(selectedVersion>>32), byte(selectedVersion>>24), byte(selectedVersion>>16), byte(selectedVersion>>8), byte(selectedVersion))
 	transcript = append(transcript, transactionID...)
 	transcript = append(transcript, initiatorDeviceID...)
@@ -151,29 +152,22 @@ func MasterSecret(initiatorNonce, responderNonce, sharedSecret []byte) ([]byte, 
 	saltInput = append(saltInput, initiatorNonce...)
 	saltInput = append(saltInput, responderNonce...)
 	salt := sha256.Sum256(saltInput)
-	return HKDFSHA256(salt[:], sharedSecret, []byte(models.ProtocolVersionInfo), 32)
+	return HKDFSHA256(salt[:], sharedSecret, []byte(protocol.PairingVersionInfo), 32)
 }
 
 // PeerCredential derives the persistent peer credential from the master secret.
 func PeerCredential(transactionID, masterSecret []byte) ([]byte, error) {
 	salt := sha256.Sum256(transactionID)
-	return HKDFSHA256(salt[:], masterSecret, []byte("quava-peer-credential-v1"), 32)
+	return HKDFSHA256(salt[:], masterSecret, []byte(protocol.PeerCredentialLabel), 32)
 }
 
 // ConfirmationMAC calculates the pair-complete confirmation MAC.
 func ConfirmationMAC(masterSecret, transactionID []byte) []byte {
 	mac := hmac.New(sha256.New, masterSecret)
-	mac.Write([]byte("quava-pair-complete"))
+	mac.Write([]byte(protocol.PairCompleteLabel))
 	mac.Write(transactionID)
 	return mac.Sum(nil)
 }
-
-// Labels binding each derived key to a direction, so the two directions never
-// share a key (which would let a frame be reflected back at its sender).
-const (
-	sessionKeyHostToPeer = "quava-session-frames-host-to-peer-v1"
-	sessionKeyPeerToHost = "quava-session-frames-peer-to-host-v1"
-)
 
 // SessionKeys derives the two frame-encryption keys for one session from the
 // paired credential and the authenticated handshake transcript. The transcript
@@ -183,12 +177,12 @@ const (
 func SessionKeys(credential, transcript []byte) (hostToPeer, peerToHost []byte, err error) {
 	salt := sha256.Sum256(transcript)
 
-	hostToPeer, err = HKDFSHA256(salt[:], credential, []byte(sessionKeyHostToPeer), 32)
+	hostToPeer, err = HKDFSHA256(salt[:], credential, []byte(protocol.SessionKeyHostToPeer), 32)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	peerToHost, err = HKDFSHA256(salt[:], credential, []byte(sessionKeyPeerToHost), 32)
+	peerToHost, err = HKDFSHA256(salt[:], credential, []byte(protocol.SessionKeyPeerToHost), 32)
 	if err != nil {
 		return nil, nil, err
 	}

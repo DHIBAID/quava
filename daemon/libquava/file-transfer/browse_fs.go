@@ -323,25 +323,25 @@ func browseErrno(err error) syscall.Errno {
 	var browseErr *models.BrowseError
 	if errors.As(err, &browseErr) {
 		switch browseErr.Code {
-		case models.BrowseErrNotFound:
+		case protocol.BrowseErrNotFound:
 			return syscall.ENOENT
-		case models.BrowseErrExists:
+		case protocol.BrowseErrExists:
 			return syscall.EEXIST
-		case models.BrowseErrNotDir:
+		case protocol.BrowseErrNotDir:
 			return syscall.ENOTDIR
-		case models.BrowseErrIsDir:
+		case protocol.BrowseErrIsDir:
 			return syscall.EISDIR
-		case models.BrowseErrNotEmpty:
+		case protocol.BrowseErrNotEmpty:
 			return syscall.ENOTEMPTY
-		case models.BrowseErrDenied:
+		case protocol.BrowseErrDenied:
 			return syscall.EACCES
-		case models.BrowseErrReadOnly:
+		case protocol.BrowseErrReadOnly:
 			return syscall.EROFS
-		case models.BrowseErrCrossFolder:
+		case protocol.BrowseErrCrossFolder:
 			return syscall.EXDEV
-		case models.BrowseErrUnsupported:
+		case protocol.BrowseErrUnsupported:
 			return syscall.ENOTSUP
-		case models.BrowseErrBusy:
+		case protocol.BrowseErrBusy:
 			return syscall.EAGAIN
 		}
 		return syscall.EIO

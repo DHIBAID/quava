@@ -23,11 +23,6 @@ import (
 	"libquava/protocol"
 )
 
-const (
-	sessionTimeout    = 15 * time.Second
-	heartbeatInterval = 20 * time.Second
-)
-
 type Session struct {
 	conn        *protocol.Conn
 	peer        models.PairResult
@@ -299,7 +294,7 @@ func RunWithCallbacks(ctx context.Context, identity models.IdentityFile, peer mo
 }
 
 func (s *Session) RunHeartbeat(ctx context.Context) error {
-	ticker := time.NewTicker(heartbeatInterval)
+	ticker := time.NewTicker(protocol.HeartbeatInterval)
 	defer ticker.Stop()
 	s.startDispatcher(ctx)
 
@@ -310,7 +305,7 @@ func (s *Session) RunHeartbeat(ctx context.Context) error {
 		case err := <-s.readDone:
 			return err
 		case <-ticker.C:
-			heartbeatCtx, cancel := context.WithTimeout(ctx, sessionTimeout)
+			heartbeatCtx, cancel := context.WithTimeout(ctx, protocol.HeartbeatTimeout)
 			err := s.sendHeartbeat(heartbeatCtx)
 			cancel()
 			if err != nil {

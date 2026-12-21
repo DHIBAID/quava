@@ -18,7 +18,7 @@ func (l *Lane) serveBrowse(ctx context.Context, msg protocol.Message) {
 	select {
 	case l.browseSem <- struct{}{}:
 	default:
-		l.replyBrowse(ctx, msg, models.BrowseReply{Err: &models.BrowseError{Code: models.BrowseErrBusy, Reason: "the computer is busy; try again"}})
+		l.replyBrowse(ctx, msg, models.BrowseReply{Err: &models.BrowseError{Code: protocol.BrowseErrBusy, Reason: "the computer is busy; try again"}})
 		return
 	}
 	go func() {
@@ -29,7 +29,7 @@ func (l *Lane) serveBrowse(ctx context.Context, msg protocol.Message) {
 		request.Target, _ = protocol.PayloadString(msg.Payload, protocol.BrowseKeyTarget)
 		request.Recursive, _ = msg.Payload[protocol.BrowseKeyRecursive].(bool)
 
-		reply := models.BrowseReply{Err: &models.BrowseError{Code: models.BrowseErrDenied, Reason: "this computer does not offer browsing"}}
+		reply := models.BrowseReply{Err: &models.BrowseError{Code: protocol.BrowseErrDenied, Reason: "this computer does not offer browsing"}}
 		if l.browseHandler != nil {
 			reply = l.browseHandler(ctx, request)
 		}
@@ -57,7 +57,7 @@ func (l *Lane) replyBrowse(ctx context.Context, msg protocol.Message, reply mode
 		if encoded, err := protocol.EncodeMessage(ack); err == nil && len(encoded) > int(protocol.DefaultMaxFrameSize) {
 			ack = protocol.NewMessage(protocol.MessageFTFileOpAck, msg.TransactionID, map[uint64]any{
 				protocol.BrowseAckOK:     false,
-				protocol.BrowseAckCode:   models.BrowseErrIO,
+				protocol.BrowseAckCode:   protocol.BrowseErrIO,
 				protocol.BrowseAckReason: "this folder has too many items to list",
 			})
 		}

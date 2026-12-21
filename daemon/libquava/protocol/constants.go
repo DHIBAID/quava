@@ -15,6 +15,9 @@ const (
 	// accounted for.
 	SSHDataChunkSize = 32 * 1024
 
+	// FTWriteChunkSize is the size of one FTWrite chunk of a push.
+	FTWriteChunkSize = 32 * 1024
+
 	// Default Tieout for FT*Ack packets.
 	FTAckTimeout = 3 * time.Second
 
@@ -24,6 +27,73 @@ const (
 	// only gives up when its context does, and the daemon's own callers pass
 	// contexts that never expire.
 	FTRequestTimeout = 30 * time.Second
+)
+
+// Timeouts both peers rely on.
+const (
+	// FTBrowseRequestTimeout bounds one browse request (FTFileOp/FTRead).
+	FTBrowseRequestTimeout = 15 * time.Second
+
+	// HeartbeatInterval is how often a silent Ping is sent on an idle
+	// session; HeartbeatTimeout is how long its PingAck may take.
+	HeartbeatInterval = 20 * time.Second
+	HeartbeatTimeout  = 15 * time.Second
+)
+
+// Fixed labels mixed into hashes, MACs and key derivations. Both sides must
+// use exactly these bytes, so changing one breaks pairing or sessions.
+const (
+	PairingVersionInfo  = "quava-pairing-v1"
+	PairingCodeLabel    = "quava-pairing-code"
+	PeerCredentialLabel = "quava-peer-credential-v1"
+	PairCompleteLabel   = "quava-pair-complete"
+	FrameAssociatedData = "quava-frame-v1"
+
+	// Labels binding each derived session key to a direction, so the two
+	// directions never share a key (which would let a frame be reflected
+	// back at its sender).
+	SessionKeyHostToPeer = "quava-session-frames-host-to-peer-v1"
+	SessionKeyPeerToHost = "quava-session-frames-peer-to-host-v1"
+)
+
+// SessionReady payload keys.
+const (
+	SessionReadyMAC      uint64 = 0
+	SessionReadyHostname uint64 = 1
+)
+
+// Browse operation names, sent as FTFileOp's op field.
+const (
+	BrowseOpRoots    = "roots"    // the shared folders, as entries
+	BrowseOpList     = "list"     // a folder's entries
+	BrowseOpStat     = "stat"     // one entry
+	BrowseOpOpen     = "open"     // a handle for reading and writing
+	BrowseOpCreate   = "create"   // a new empty file, opened "rw"
+	BrowseOpWrite    = "write"    // bytes at an offset; result: count written
+	BrowseOpClose    = "close"    // releases a handle
+	BrowseOpMkdir    = "mkdir"    // a new folder
+	BrowseOpDelete   = "delete"   // a file, or an empty folder
+	BrowseOpRename   = "rename"   // to a new path, replacing what is there
+	BrowseOpTruncate = "truncate" // to a size
+	// BrowseOpPull asks the side being browsed to push a file back, through
+	// the ordinary push path (progress, pause, cancel, notifications).
+	BrowseOpPull = "pull"
+)
+
+// Browse failure codes, so the host can answer the kernel with the right
+// errno instead of a generic I/O error.
+const (
+	BrowseErrNotFound    = "notfound"
+	BrowseErrExists      = "exists"
+	BrowseErrNotDir      = "notdir"
+	BrowseErrIsDir       = "isdir"
+	BrowseErrNotEmpty    = "notempty"
+	BrowseErrDenied      = "denied"
+	BrowseErrReadOnly    = "readonly"
+	BrowseErrCrossFolder = "crossfolder" // a rename between two shared folders
+	BrowseErrUnsupported = "unsupported"
+	BrowseErrBusy        = "busy"
+	BrowseErrIO          = "io"
 )
 
 const (

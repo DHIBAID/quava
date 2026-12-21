@@ -24,7 +24,7 @@ const (
 // tampered with the stream.
 var ErrDecrypt = errors.New("protocol: frame failed authentication (is the other side up to date?)")
 
-var frameAssociatedData = []byte("quava-frame-v1")
+var frameAssociatedData = []byte(FrameAssociatedData)
 
 type frameCipher struct {
 	aead    cipher.AEAD

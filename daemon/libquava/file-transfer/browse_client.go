@@ -12,10 +12,8 @@ import (
 	"libquava/protocol"
 )
 
-const browseRequestTimeout = 15 * time.Second
-
 func (l *Lane) BrowseRoots(ctx context.Context) ([]models.BrowseEntry, error) {
-	ack, err := l.browseOp(ctx, models.BrowseOpRoots, nil)
+	ack, err := l.browseOp(ctx, protocol.BrowseOpRoots, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +21,7 @@ func (l *Lane) BrowseRoots(ctx context.Context) ([]models.BrowseEntry, error) {
 }
 
 func (l *Lane) BrowseList(ctx context.Context, path string) ([]models.BrowseEntry, error) {
-	ack, err := l.browseOp(ctx, models.BrowseOpList, map[uint64]any{protocol.BrowseKeyPath: path})
+	ack, err := l.browseOp(ctx, protocol.BrowseOpList, map[uint64]any{protocol.BrowseKeyPath: path})
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +29,7 @@ func (l *Lane) BrowseList(ctx context.Context, path string) ([]models.BrowseEntr
 }
 
 func (l *Lane) BrowseStat(ctx context.Context, path string) (models.BrowseEntry, error) {
-	ack, err := l.browseOp(ctx, models.BrowseOpStat, map[uint64]any{protocol.BrowseKeyPath: path})
+	ack, err := l.browseOp(ctx, protocol.BrowseOpStat, map[uint64]any{protocol.BrowseKeyPath: path})
 	if err != nil {
 		return models.BrowseEntry{}, err
 	}
@@ -43,11 +41,11 @@ func (l *Lane) BrowseStat(ctx context.Context, path string) (models.BrowseEntry,
 }
 
 func (l *Lane) BrowseOpen(ctx context.Context, path, mode string) (uint64, error) {
-	return l.browseHandle(ctx, models.BrowseOpOpen, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeyMode: mode})
+	return l.browseHandle(ctx, protocol.BrowseOpOpen, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeyMode: mode})
 }
 
 func (l *Lane) BrowseCreate(ctx context.Context, path string) (uint64, error) {
-	return l.browseHandle(ctx, models.BrowseOpCreate, map[uint64]any{protocol.BrowseKeyPath: path})
+	return l.browseHandle(ctx, protocol.BrowseOpCreate, map[uint64]any{protocol.BrowseKeyPath: path})
 }
 
 func (l *Lane) browseHandle(ctx context.Context, op string, fields map[uint64]any) (uint64, error) {
@@ -80,7 +78,7 @@ func (l *Lane) BrowseRead(ctx context.Context, handle uint64, offset int64, leng
 }
 
 func (l *Lane) BrowseWrite(ctx context.Context, handle uint64, offset int64, data []byte) (int, error) {
-	ack, err := l.browseOp(ctx, models.BrowseOpWrite, map[uint64]any{
+	ack, err := l.browseOp(ctx, protocol.BrowseOpWrite, map[uint64]any{
 		protocol.BrowseKeyHandle: handle,
 		protocol.BrowseKeyOffset: uint64(offset),
 		protocol.BrowseKeyData:   data,
@@ -96,27 +94,27 @@ func (l *Lane) BrowseWrite(ctx context.Context, handle uint64, offset int64, dat
 }
 
 func (l *Lane) BrowseClose(ctx context.Context, handle uint64) error {
-	_, err := l.browseOp(ctx, models.BrowseOpClose, map[uint64]any{protocol.BrowseKeyHandle: handle})
+	_, err := l.browseOp(ctx, protocol.BrowseOpClose, map[uint64]any{protocol.BrowseKeyHandle: handle})
 	return err
 }
 
 func (l *Lane) BrowseMkdir(ctx context.Context, path string) error {
-	_, err := l.browseOp(ctx, models.BrowseOpMkdir, map[uint64]any{protocol.BrowseKeyPath: path})
+	_, err := l.browseOp(ctx, protocol.BrowseOpMkdir, map[uint64]any{protocol.BrowseKeyPath: path})
 	return err
 }
 
 func (l *Lane) BrowseDelete(ctx context.Context, path string) error {
-	_, err := l.browseOp(ctx, models.BrowseOpDelete, map[uint64]any{protocol.BrowseKeyPath: path})
+	_, err := l.browseOp(ctx, protocol.BrowseOpDelete, map[uint64]any{protocol.BrowseKeyPath: path})
 	return err
 }
 
 func (l *Lane) BrowseRename(ctx context.Context, path, target string) error {
-	_, err := l.browseOp(ctx, models.BrowseOpRename, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeyTarget: target})
+	_, err := l.browseOp(ctx, protocol.BrowseOpRename, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeyTarget: target})
 	return err
 }
 
 func (l *Lane) BrowseTruncate(ctx context.Context, path string, size int64) error {
-	_, err := l.browseOp(ctx, models.BrowseOpTruncate, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeySize: uint64(size)})
+	_, err := l.browseOp(ctx, protocol.BrowseOpTruncate, map[uint64]any{protocol.BrowseKeyPath: path, protocol.BrowseKeySize: uint64(size)})
 	return err
 }
 
@@ -133,7 +131,7 @@ func (l *Lane) browseRequest(ctx context.Context, msgType, ackType uint64, paylo
 	if err != nil {
 		return protocol.Message{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, browseRequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, protocol.FTBrowseRequestTimeout)
 	defer cancel()
 	ack, err := l.conn.Request(ctx, protocol.NewMessage(msgType, transactionID, payload))
 	if err != nil {
@@ -146,7 +144,7 @@ func (l *Lane) browseRequest(ctx context.Context, msgType, ackType uint64, paylo
 		code, _ := protocol.PayloadString(ack.Payload, protocol.BrowseAckCode)
 		reason, _ := protocol.PayloadString(ack.Payload, protocol.BrowseAckReason)
 		if code == "" {
-			code = models.BrowseErrIO
+			code = protocol.BrowseErrIO
 		}
 		return protocol.Message{}, &models.BrowseError{Code: code, Reason: reason}
 	}

@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"libquava/models"
+	"libquava/protocol"
 )
 
 func HostRoots() []models.BrowseEntry {
@@ -92,11 +93,11 @@ func HostDelete(path string, recursive bool) error {
 	if link.Mode()&fs.ModeSymlink == 0 {
 		if info, err := os.Stat(path); err == nil {
 			if root, err := os.Stat("/"); err == nil && os.SameFile(info, root) {
-				return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole filesystem"}
+				return &models.BrowseError{Code: protocol.BrowseErrDenied, Reason: "not the whole filesystem"}
 			}
 			if home, err := os.UserHomeDir(); err == nil {
 				if homeInfo, err := os.Stat(home); err == nil && os.SameFile(info, homeInfo) {
-					return &models.BrowseError{Code: models.BrowseErrDenied, Reason: "not the whole home folder"}
+					return &models.BrowseError{Code: protocol.BrowseErrDenied, Reason: "not the whole home folder"}
 				}
 			}
 		}
@@ -118,7 +119,7 @@ func HostRename(path, target string) error {
 	}
 	if err := models.RenameNoReplace(path, target); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return &models.BrowseError{Code: models.BrowseErrExists, Reason: filepath.Base(target) + " already exists"}
+			return &models.BrowseError{Code: protocol.BrowseErrExists, Reason: filepath.Base(target) + " already exists"}
 		}
 		return hostError(err)
 	}
@@ -135,10 +136,10 @@ func HostFile(path string) (string, error) {
 		return "", hostError(err)
 	}
 	if info.IsDir() {
-		return "", &models.BrowseError{Code: models.BrowseErrIsDir, Reason: "folders can't be sent yet; open it and pick files"}
+		return "", &models.BrowseError{Code: protocol.BrowseErrIsDir, Reason: "folders can't be sent yet; open it and pick files"}
 	}
 	if !info.Mode().IsRegular() {
-		return "", &models.BrowseError{Code: models.BrowseErrUnsupported, Reason: "not a regular file"}
+		return "", &models.BrowseError{Code: protocol.BrowseErrUnsupported, Reason: "not a regular file"}
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -158,14 +159,14 @@ func HostDirectory(path string) (string, error) {
 		return "", hostError(err)
 	}
 	if !info.IsDir() {
-		return "", &models.BrowseError{Code: models.BrowseErrNotDir, Reason: "not a folder"}
+		return "", &models.BrowseError{Code: protocol.BrowseErrNotDir, Reason: "not a folder"}
 	}
 	return path, nil
 }
 
 func hostPath(path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return "", &models.BrowseError{Code: models.BrowseErrNotFound, Reason: "paths here are absolute"}
+		return "", &models.BrowseError{Code: protocol.BrowseErrNotFound, Reason: "paths here are absolute"}
 	}
 	return filepath.Clean(path), nil
 }
@@ -174,24 +175,24 @@ func hostError(err error) error {
 	if err == nil {
 		return nil
 	}
-	code := models.BrowseErrIO
+	code := protocol.BrowseErrIO
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		code = models.BrowseErrNotFound
+		code = protocol.BrowseErrNotFound
 	case errors.Is(err, fs.ErrExist):
-		code = models.BrowseErrExists
+		code = protocol.BrowseErrExists
 	case errors.Is(err, fs.ErrPermission):
-		code = models.BrowseErrDenied
+		code = protocol.BrowseErrDenied
 	case errors.Is(err, syscall.ENOTDIR):
-		code = models.BrowseErrNotDir
+		code = protocol.BrowseErrNotDir
 	case errors.Is(err, syscall.EISDIR):
-		code = models.BrowseErrIsDir
+		code = protocol.BrowseErrIsDir
 	case errors.Is(err, syscall.ENOTEMPTY):
-		code = models.BrowseErrNotEmpty
+		code = protocol.BrowseErrNotEmpty
 	case errors.Is(err, syscall.EROFS):
-		code = models.BrowseErrReadOnly
+		code = protocol.BrowseErrReadOnly
 	case errors.Is(err, syscall.EXDEV):
-		code = models.BrowseErrCrossFolder
+		code = protocol.BrowseErrCrossFolder
 	}
 	var pathErr *fs.PathError
 	reason := err.Error()

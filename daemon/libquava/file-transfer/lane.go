@@ -20,7 +20,6 @@ var (
 const (
 	queueSize  = 256
 	sendWindow = 32
-	chunkSize  = 32 * 1024
 )
 
 type job struct {
