@@ -1,4 +1,4 @@
-package main
+package common
 
 import (
 	"context"
@@ -11,18 +11,120 @@ import (
 	"strings"
 	"time"
 
-	clip "golang.design/x/clipboard"
-
 	"libquava/config"
 	"libquava/discovery"
 	lq "libquava/models"
-	"libquava/notifications"
 	"libquava/pairing"
 	"libquava/protocol"
 	"libquava/session"
 	"quavad/models"
 	"quavad/utils"
 )
+
+// command is one thing the CLI can ask for.
+type command struct {
+	// needsPeer: the request must name a device in peer_device_id.
+	needsPeer bool
+	run       func(d *Daemon, req models.Request, dec *json.Decoder, enc *json.Encoder)
+}
+
+// global and perPeer build commands that only answer once.
+func global(fn func(*Daemon, models.Request, *json.Encoder)) command {
+	return command{run: func(d *Daemon, req models.Request, _ *json.Decoder, enc *json.Encoder) { fn(d, req, enc) }}
+}
+
+func perPeer(fn func(*Daemon, models.Request, *json.Encoder)) command {
+	c := global(fn)
+	c.needsPeer = true
+	return c
+}
+
+func toggle(fn func(*Daemon, models.Request, *json.Encoder, bool), enabled bool) command {
+	return perPeer(func(d *Daemon, req models.Request, enc *json.Encoder) { fn(d, req, enc, enabled) })
+}
+
+func notifSync(direction config.NotificationSyncDirection) command {
+	return perPeer(func(d *Daemon, req models.Request, enc *json.Encoder) { d.setNotificationSync(req, enc, direction) })
+}
+
+// transferAction commands name a transfer, not a device: the daemon knows
+// which device it belongs to.
+func transferAction(action string) command {
+	return global(func(d *Daemon, req models.Request, enc *json.Encoder) { d.transferAction(req, enc, action) })
+}
+
+var commands = map[string]command{
+	"devices":  global((*Daemon).devices),
+	"discover": global((*Daemon).discover),
+
+	"pair": {needsPeer: true, run: (*Daemon).pair},
+
+	"connect":         perPeer((*Daemon).connect),
+	"disconnect":      perPeer((*Daemon).disconnect),
+	"unpair":          perPeer((*Daemon).unpair),
+	"autoconnect-on":  toggle((*Daemon).setAutoConnect, true),
+	"autoconnect-off": toggle((*Daemon).setAutoConnect, false),
+	"ping":            perPeer((*Daemon).ping),
+	"ring":            perPeer((*Daemon).ring),
+
+	"media-list":       global((*Daemon).mediaList),
+	"media-active":     global((*Daemon).mediaActive),
+	"media-set-active": global((*Daemon).mediaSetActive),
+	"media-play-pause": global((*Daemon).mediaControl),
+	"media-next":       global((*Daemon).mediaControl),
+	"media-previous":   global((*Daemon).mediaControl),
+	"media-play":       global((*Daemon).mediaControl),
+	"media-pause":      global((*Daemon).mediaControl),
+	"media-stop":       global((*Daemon).mediaControl),
+	"media-seek":       global((*Daemon).mediaControl),
+	"media-seek-to":    global((*Daemon).mediaControl),
+	"media-shuffle":    global((*Daemon).mediaControl),
+	"media-loop":       global((*Daemon).mediaControl),
+	"media-volume":     global((*Daemon).mediaControl),
+	"media-auto":       global((*Daemon).mediaAuto),
+
+	"audio-list":    global((*Daemon).audioList),
+	"audio-volume":  global((*Daemon).audioControl),
+	"audio-mute":    global((*Daemon).audioControl),
+	"audio-default": global((*Daemon).audioControl),
+
+	"clipboard-push":          perPeer((*Daemon).clipboardPush),
+	"clipboard-service-start": perPeer((*Daemon).clipboardServiceStart),
+	"clipboard-service-stop":  perPeer((*Daemon).clipboardServiceStop),
+	"clipboard-sync-on":       toggle((*Daemon).setClipboardSync, true),
+	"clipboard-sync-off":      toggle((*Daemon).setClipboardSync, false),
+
+	"notif-filters-get":   global((*Daemon).notificationFiltersGet),
+	"notif-filters-set":   global((*Daemon).notificationFiltersSet),
+	"notif-sync-both":     notifSync(config.NotificationSyncBoth),
+	"notif-sync-stop":     notifSync(config.NotificationSyncNone),
+	"notif-sync-toclient": notifSync(config.NotificationSyncToClient),
+	"notif-sync-tohost":   notifSync(config.NotificationSyncToHost),
+
+	"input-enable":   toggle((*Daemon).setInputEnabled, true),
+	"input-disable":  toggle((*Daemon).setInputEnabled, false),
+	"input-auto-on":  toggle((*Daemon).setInputAuto, true),
+	"input-auto-off": toggle((*Daemon).setInputAuto, false),
+
+	"ssh-enable":  toggle((*Daemon).setSSHAllowed, true),
+	"ssh-disable": toggle((*Daemon).setSSHAllowed, false),
+
+	"ft-auto-accept-on":  toggle((*Daemon).setAutoAcceptFT, true),
+	"ft-auto-accept-off": toggle((*Daemon).setAutoAcceptFT, false),
+	"browse-enable":      toggle((*Daemon).setBrowseAllowed, true),
+	"browse-disable":     toggle((*Daemon).setBrowseAllowed, false),
+
+	"file-push":                   perPeer((*Daemon).filePush),
+	"file-transfers":              global((*Daemon).listTransfers),
+	"file-transfers-clear":        global((*Daemon).clearTransfers),
+	"file-transfer-dir":           global((*Daemon).transferDirectory),
+	"file-transfer-dir-set":       global((*Daemon).setTransferDirectory),
+	"file-transfer-mount-dir":     global((*Daemon).phoneMountDir),
+	"file-transfer-mount-dir-set": global((*Daemon).setPhoneMountDir),
+	"file-transfer-pause":         transferAction(lq.FileTransferActionPause),
+	"file-transfer-resume":        transferAction(lq.FileTransferActionResume),
+	"file-transfer-cancel":        transferAction(lq.FileTransferActionCancel),
+}
 
 func (d *Daemon) handle(connection net.Conn) {
 	d.connMu.Lock()
@@ -47,163 +149,26 @@ func (d *Daemon) handle(connection net.Conn) {
 	}
 
 	req.PeerDeviceID = strings.ToLower(strings.TrimSpace(req.PeerDeviceID))
-	if req.Command != "devices" && req.Command != "discover" && !strings.HasPrefix(req.Command, "media-") &&
-		!strings.HasPrefix(req.Command, "audio-") && !strings.HasPrefix(req.Command, "notif-filters-") &&
-		// Transfers are named by transfer_id; the daemon knows their device.
-		!strings.HasPrefix(req.Command, "file-transfer") && req.PeerDeviceID == "" {
+	cmd, ok := commands[req.Command]
+	if !ok {
+		_ = encoder.Encode(models.Response{Error: fmt.Sprintf("unsupported daemon command %q", req.Command)})
+		return
+	}
+	if cmd.needsPeer && req.PeerDeviceID == "" {
 		_ = encoder.Encode(models.Response{Error: "peer_device_id is required"})
 		return
 	}
+	cmd.run(d, req, decoder, encoder)
+}
 
-	switch req.Command {
-	case "devices":
-		d.devices(req, encoder)
-
-	case "discover":
-		d.discover(req, encoder)
-
-	case "media-list":
-		d.mediaList(req, encoder)
-
-	case "media-active":
-		d.mediaActive(req, encoder)
-
-	case "media-set-active":
-		d.mediaSetActive(req, encoder)
-
-	case "media-play-pause", "media-next", "media-previous", "media-play", "media-pause", "media-stop", "media-seek", "media-seek-to", "media-shuffle", "media-loop", "media-volume":
-		d.mediaControl(req, encoder)
-
-	case "media-auto":
-		d.mediaAuto(req, encoder)
-
-	case "audio-list":
-		d.audioList(req, encoder)
-
-	case "audio-volume", "audio-mute", "audio-default":
-		d.audioControl(req, encoder)
-
-	case "notif-filters-get":
-		d.notificationFiltersGet(req, encoder)
-
-	case "notif-filters-set":
-		d.notificationFiltersSet(req, encoder)
-
-	case "pair":
-		d.pair(req, decoder, encoder)
-
-	case "connect":
-		d.connect(req, encoder)
-
-	case "disconnect":
-		d.disconnect(req, encoder)
-
-	case "unpair":
-		d.unpair(req, encoder)
-
-	case "autoconnect-on":
-		d.setAutoConnect(req, encoder, true)
-
-	case "autoconnect-off":
-		d.setAutoConnect(req, encoder, false)
-
-	case "ping":
-		d.ping(req, encoder)
-
-	case "ring":
-		d.ring(req, encoder)
-
-	case "clipboard-push":
-		d.clipboardPush(req, encoder)
-
-	case "clipboard-service-start":
-		d.clipboardServiceStart(req, encoder)
-
-	case "clipboard-service-stop":
-		d.clipboardServiceStop(req, encoder)
-
-	case "clipboard-sync-on":
-		d.setClipboardSync(req, encoder, true)
-
-	case "clipboard-sync-off":
-		d.setClipboardSync(req, encoder, false)
-
-	case "input-enable":
-		d.setInputEnabled(req, encoder, true)
-
-	case "input-disable":
-		d.setInputEnabled(req, encoder, false)
-
-	case "input-auto-on":
-		d.setInputAuto(req, encoder, true)
-
-	case "input-auto-off":
-		d.setInputAuto(req, encoder, false)
-
-	case "ssh-enable":
-		d.setSSHAllowed(req, encoder, true)
-
-	case "ssh-disable":
-		d.setSSHAllowed(req, encoder, false)
-
-	case "ft-auto-accept-on":
-		d.setAutoAcceptFT(req, encoder, true)
-
-	case "ft-auto-accept-off":
-		d.setAutoAcceptFT(req, encoder, false)
-
-	case "browse-enable":
-		d.setBrowseAllowed(req, encoder, true)
-
-	case "browse-disable":
-		d.setBrowseAllowed(req, encoder, false)
-
-	case "file-push":
-		d.filePush(req, encoder)
-
-	case "file-transfers":
-		d.listTransfers(encoder)
-
-	case "file-transfer-dir":
-		d.transferDirectory(encoder)
-
-	case "file-transfer-dir-set":
-		d.setTransferDirectory(req, encoder)
-
-	case "file-transfer-mount-dir":
-		d.phoneMountDir(encoder)
-
-	case "file-transfer-mount-dir-set":
-		d.setPhoneMountDir(req, encoder)
-
-	case "file-transfers-clear":
-		d.transfers.clearFinished()
-		_ = encoder.Encode(models.Response{})
-
-	case "file-transfer-pause":
-		d.transferAction(req, encoder, notifications.TransferActionPause)
-
-	case "file-transfer-resume":
-		d.transferAction(req, encoder, notifications.TransferActionResume)
-
-	case "file-transfer-cancel":
-		d.transferAction(req, encoder, notifications.TransferActionCancel)
-
-	case "notif-sync-both":
-		d.setNotificationSync(req, encoder, config.NotificationSyncBoth)
-
-	case "notif-sync-stop":
-		d.setNotificationSync(req, encoder, config.NotificationSyncNone)
-
-	case "notif-sync-toclient":
-		d.setNotificationSync(req, encoder, config.NotificationSyncToClient)
-
-	case "notif-sync-tohost":
-		d.setNotificationSync(req, encoder, config.NotificationSyncToHost)
-
-	default:
-		_ = encoder.Encode(models.Response{Error: fmt.Sprintf("unsupported daemon command %q", req.Command)})
+// activeSession is the connected session with a device, or nil.
+func (d *Daemon) activeSession(peerID string) *session.Session {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if managed := d.sessions[peerID]; managed != nil {
+		return managed.Active
 	}
+	return nil
 }
 
 func (d *Daemon) devices(req models.Request, enc *json.Encoder) {
@@ -339,17 +304,7 @@ func (d *Daemon) pair(req models.Request, dec *json.Decoder, enc *json.Encoder) 
 }
 
 func (d *Daemon) ping(req models.Request, enc *json.Encoder) {
-	d.mu.Lock()
-
-	managed := d.sessions[req.PeerDeviceID]
-	var active *session.Session
-
-	if managed != nil {
-		active = managed.Active
-	}
-
-	d.mu.Unlock()
-
+	active := d.activeSession(req.PeerDeviceID)
 	if active == nil {
 		_ = enc.Encode(models.Response{Error: "no active session; use connect first"})
 		return
@@ -367,17 +322,7 @@ func (d *Daemon) ping(req models.Request, enc *json.Encoder) {
 }
 
 func (d *Daemon) ring(req models.Request, enc *json.Encoder) {
-	d.mu.Lock()
-
-	managed := d.sessions[req.PeerDeviceID]
-	var active *session.Session
-
-	if managed != nil {
-		active = managed.Active
-	}
-
-	d.mu.Unlock()
-
+	active := d.activeSession(req.PeerDeviceID)
 	if active == nil {
 		_ = enc.Encode(models.Response{Error: "no active session; use connect first"})
 		return
@@ -395,17 +340,7 @@ func (d *Daemon) ring(req models.Request, enc *json.Encoder) {
 }
 
 func (d *Daemon) clipboardPush(req models.Request, enc *json.Encoder) {
-	d.mu.Lock()
-
-	managed := d.sessions[req.PeerDeviceID]
-	var active *session.Session
-
-	if managed != nil {
-		active = managed.Active
-	}
-
-	d.mu.Unlock()
-
+	active := d.activeSession(req.PeerDeviceID)
 	if active == nil {
 		_ = enc.Encode(models.Response{Error: "no active session; use connect first"})
 		return
@@ -421,7 +356,7 @@ func (d *Daemon) clipboardPush(req models.Request, enc *json.Encoder) {
 	ctx, cancel := context.WithTimeout(d.ctx, utils.Duration(req.TimeoutMS, 15*time.Second))
 	defer cancel()
 
-	content, err := clip.Read(ctx, clip.FmtText)
+	content, err := d.platform.Clipboard.Read(ctx)
 	if err != nil {
 		_ = enc.Encode(models.Response{Error: "failed to read clipboard content"})
 		return

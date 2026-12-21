@@ -13,13 +13,9 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// Actions a transfer notification offers. The callback gets these names.
-const (
-	TransferActionPause  = "pause"
-	TransferActionResume = "resume"
-	TransferActionCancel = "cancel"
-	transferActionOpen   = "open"
-)
+// transferActionOpen is the button that opens a received file. The others
+// are models.FileTransferAction*, which the callback gets.
+const transferActionOpen = "open"
 
 // transferUpdateInterval spaces out progress updates: each one replaces the
 // notification, and some servers redraw or re-announce it every time.
@@ -173,11 +169,11 @@ func describeTransfer(t models.FileTransfer) (summary, body string, actions []st
 			}
 		}
 		if t.Paused {
-			actions = []string{TransferActionResume, "Resume"}
+			actions = []string{models.FileTransferActionResume, "Resume"}
 		} else {
-			actions = []string{TransferActionPause, "Pause"}
+			actions = []string{models.FileTransferActionPause, "Pause"}
 		}
-		actions = append(actions, TransferActionCancel, "Cancel")
+		actions = append(actions, models.FileTransferActionCancel, "Cancel")
 		return summary, body, actions, 0
 
 	case models.FileTransferDone:
@@ -236,7 +232,7 @@ func (n *TransferNotifier) watch(signals <-chan *dbus.Signal) {
 					go func() { _ = cmd.Wait() }() // reap it
 				}
 			}
-		case TransferActionPause, TransferActionResume, TransferActionCancel:
+		case models.FileTransferActionPause, models.FileTransferActionResume, models.FileTransferActionCancel:
 			if n.action != nil {
 				go n.action(shown.transferID, name)
 			}
