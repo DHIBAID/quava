@@ -14,10 +14,10 @@ import (
 // Device is a discovered Quava service on the local network.
 type Device struct {
 	PeerDeviceID string `json:"peer_device_id"`
-	Name         string
-	Host         string
-	Address      string
-	Port         int
+	Name         string `json:"name"`
+	Host         string `json:"host"`
+	Address      string `json:"address"`
+	Port         int    `json:"port"`
 }
 
 // Client performs minimal mDNS/DNS-SD discovery for Quava services.

@@ -33,16 +33,16 @@ type AndroidNotificationContent struct {
 // in config.yaml.
 type NotificationFilters struct {
 	// MutedApps never render, matched against the Android app label.
-	MutedApps []string `yaml:"muted_apps,omitempty"`
+	MutedApps []string `yaml:"muted_apps,omitempty" json:"muted_apps,omitempty"`
 	// OnlyApps, when non-empty, renders only these apps.
-	OnlyApps []string `yaml:"only_apps,omitempty"`
+	OnlyApps []string `yaml:"only_apps,omitempty" json:"only_apps,omitempty"`
 	// MutedCategories suppress Android notification categories such as
 	// "promo", "social", "recommendation", "progress" or "sys".
-	MutedCategories []string `yaml:"muted_categories,omitempty"`
+	MutedCategories []string `yaml:"muted_categories,omitempty" json:"muted_categories,omitempty"`
 	// Silent controls notifications Android marks as silent (low importance)
 	// that the phone chose to send: "preserve" (default) shows them without
 	// sound, "drop" ignores them, "normal" shows them like any other.
-	Silent string `yaml:"silent,omitempty"`
+	Silent string `yaml:"silent,omitempty" json:"silent,omitempty"`
 }
 
 type AndroidNotificationAction struct {

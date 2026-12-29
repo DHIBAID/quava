@@ -115,10 +115,10 @@ function settingToggle(
 /* ---- Notification filters (shared by every phone) ------------------------ */
 
 type Filters = {
-    MutedApps: string[];
-    OnlyApps: string[];
-    MutedCategories: string[];
-    Silent: string;
+    muted_apps: string[];
+    only_apps: string[];
+    muted_categories: string[];
+    silent: string;
 };
 
 function readFilters(raw: Reply | undefined): Filters {
@@ -126,12 +126,11 @@ function readFilters(raw: Reply | undefined): Filters {
         Array.isArray(value)
             ? value.filter((v): v is string => typeof v === "string")
             : [];
-    // Go encodes these fields under their struct names.
     return {
-        MutedApps: list(raw?.MutedApps ?? raw?.muted_apps),
-        OnlyApps: list(raw?.OnlyApps ?? raw?.only_apps),
-        MutedCategories: list(raw?.MutedCategories ?? raw?.muted_categories),
-        Silent: String(raw?.Silent ?? raw?.silent ?? "") || "preserve",
+        muted_apps: list(raw?.muted_apps),
+        only_apps: list(raw?.only_apps),
+        muted_categories: list(raw?.muted_categories),
+        silent: String(raw?.silent ?? "") || "preserve",
     };
 }
 
@@ -149,25 +148,25 @@ function filtersBlock(): { element: HTMLElement; load: () => void } {
         "Silent notifications",
         SILENT_OPTIONS,
         "preserve",
-        (value) => save({ ...filters, Silent: value }),
+        (value) => save({ ...filters, silent: value }),
     );
     const categories = h("div.q-chip-row", {
         role: "group",
         "aria-label": "Muted categories",
     });
     const muted = tagEditor("App name, e.g. Instagram", (list) =>
-        save({ ...filters, MutedApps: list }),
+        save({ ...filters, muted_apps: list }),
     );
     const only = tagEditor("App name, e.g. WhatsApp", (list) =>
-        save({ ...filters, OnlyApps: list }),
+        save({ ...filters, only_apps: list }),
     );
     const status = h("div.q-dim.q-filter-status", {});
 
     function render(): void {
-        silent.value = filters.Silent;
+        silent.value = filters.silent;
         categories.replaceChildren(
             ...CATEGORIES.map((c) => {
-                const on = filters.MutedCategories.some((m) =>
+                const on = filters.muted_categories.some((m) =>
                     fold(m, c.value),
                 );
                 return h(
@@ -181,11 +180,11 @@ function filtersBlock(): { element: HTMLElement; load: () => void } {
                         onclick: () =>
                             save({
                                 ...filters,
-                                MutedCategories: on
-                                    ? filters.MutedCategories.filter(
+                                muted_categories: on
+                                    ? filters.muted_categories.filter(
                                           (m) => !fold(m, c.value),
                                       )
-                                    : [...filters.MutedCategories, c.value],
+                                    : [...filters.muted_categories, c.value],
                             }),
                     },
                     on ? icon("close", 14) : null,
@@ -193,10 +192,10 @@ function filtersBlock(): { element: HTMLElement; load: () => void } {
                 );
             }),
         );
-        muted.set(filters.MutedApps);
-        only.set(filters.OnlyApps);
-        status.textContent = filters.OnlyApps.length
-            ? `Only ${filters.OnlyApps.join(", ")} will show on this computer.`
+        muted.set(filters.muted_apps);
+        only.set(filters.only_apps);
+        status.textContent = filters.only_apps.length
+            ? `Only ${filters.only_apps.join(", ")} will show on this computer.`
             : "";
     }
 
