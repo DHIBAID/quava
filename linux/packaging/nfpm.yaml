@@ -19,12 +19,14 @@ license: "MIT"
 depends:
   - libgtk-3-0t64 | libgtk-3-0
   - libwebkit2gtk-4.1-0
+  - xdg-utils
 
 overrides:
   rpm:
     depends:
       - gtk3
       - webkit2gtk4.1
+      - xdg-utils
 
 contents:
   - src: build/quava-gui
