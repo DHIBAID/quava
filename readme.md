@@ -165,12 +165,10 @@ run `make bindings` and commit the regenerated `frontend/bindings`.
 | --- | --- |
 | Android Studio or the Android SDK | compile/target SDK 37, min SDK 24 (Android 7.0) |
 | JDK | 17 or newer (the Makefile assumes `/usr/lib/jvm/java-21-openjdk`; change `JDK` there) |
-| Gradle | 9.6 (the wrapper `./gradlew` downloads it) |
+| Gradle | the wrapper `./gradlew` downloads the version in `android/gradle/wrapper/gradle-wrapper.properties` |
 | ADB | for installing over USB or Wi-Fi |
 
-Libraries (fetched by Gradle): Kotlin 2.2.10, Android Gradle Plugin 9.4.1, Jetpack
-Compose BOM 2026.02.01 with Material 3 and extended icons, Coil 2.7.0, AndroidX Media
-1.7.0, Bouncy Castle 1.78.1, CBOR 4.5.2.
+Libraries (fetched by Gradle): Kotlin, Android Gradle Plugin, Jetpack Compose BOM with Material 3 and extended icons, Coil, AndroidX Media, Bouncy Castle, CBOR and JSch. See `android/gradle/libs.versions.toml` and `android/app/build.gradle.kts` for the current versions.
 
 ```sh
 cd android
@@ -188,8 +186,7 @@ make lint       # go vet, go fmt, golangci-lint, staticcheck, deadcode
 
 `make lint` needs `golangci-lint`, `staticcheck` and `deadcode` on your `PATH`
 (`go install honnef.co/go/tools/cmd/staticcheck@latest`,
-`go install golang.org/x/tools/cmd/deadcode@latest`). The desktop app builds with
-strict warnings (`-Wshadow -Wconversion -Wcast-qual ...`) and must stay warning-free.
+`go install golang.org/x/tools/cmd/deadcode@latest`). For desktop changes, keep `gofmt` clean, `go vet` passing, and `make test` green, and keep the frontend and its generated bindings up to date.
 
 Error-message style: `docs/error-style.md`. Everyday usage (CLI, desktop app,
 Android app, pairing): `docs/usage.md`. Wire protocol, pairing/crypto scheme,
