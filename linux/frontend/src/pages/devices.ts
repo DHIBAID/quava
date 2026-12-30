@@ -329,9 +329,9 @@ export function devicesPage(): Page {
     }
 
     function nearbyRow(device: Reply): HTMLElement {
-        const id = str(device, "peer_device_id", str(device, "PeerDeviceID"));
-        const name = str(device, "Name", str(device, "name", "Unnamed device"));
-        const address = str(device, "Address");
+        const id = str(device, "peer_device_id");
+        const name = str(device, "name", "Unnamed device");
+        const address = str(device, "address");
 
         let action: HTMLElement | null = null;
         if (pairedIds.has(id)) action = chip("Already paired", false);
